@@ -4,6 +4,14 @@
     "slug": "e-barangay",
     "version": "1.0.0",
     "orientation": "portrait",
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow e-Barangay to use your location only when you tap Use Current Location to fill in an incident address."
+        }
+      ]
+    ],
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
