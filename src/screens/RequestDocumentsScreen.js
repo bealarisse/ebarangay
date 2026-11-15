@@ -2,6 +2,7 @@
 import {
   Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StatusBar,
@@ -40,7 +41,7 @@ function PageHeader({ onBack }) {
   return (
     <View style={s.header}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={onBack} style={s.backButton}>
-        <Text style={s.backArrow}>â€¹</Text>
+        <Text style={s.backArrow}>{'\u2039'}</Text>
       </Pressable>
       <View style={s.headerCopy}>
         <Text style={s.pageTitle}>Request documents</Text>
@@ -62,7 +63,7 @@ function DocumentCard({ document, onRequest }) {
       </View>
       <View style={s.cardFooter}>
         <View>
-          <Text style={s.feeLabel}>Sample document fee</Text>
+          <Text style={s.feeLabel}>Document fee</Text>
           <Text style={[s.fee, document.free && s.freeFee]}>{document.fee}</Text>
         </View>
         <Pressable accessibilityRole="button" onPress={() => onRequest(document)} style={s.requestButton}>
@@ -75,13 +76,13 @@ function DocumentCard({ document, onRequest }) {
 
 function BottomNavigation({ onNavigate }) {
   const tabs = [
-    { title: 'Home', icon: '⌂' }, { title: 'Services', icon: '▦', active: true },
-    { title: 'Requests', icon: '▤' }, { title: 'News', icon: '⚑' },
+    { title: 'Home', icon: '⌂' }, { title: 'Documents', icon: '▤', active: true },
+    { title: 'My Requests', icon: '▤' }, { title: 'News', icon: '⚑' },
   ];
   return (
     <View style={s.bottomBar}>
       {tabs.map((tab) => (
-        <Pressable key={tab.title} accessibilityRole="button" onPress={() => onNavigate(tab.title)} style={[s.tab, tab.active && s.activeTab]}>
+        <Pressable key={tab.title} accessibilityRole="button" accessibilityLabel={`Open ${tab.title}`} onPress={() => onNavigate(tab.title)} style={[s.tab, tab.active && s.activeTab]}>
           <Text style={[s.tabIcon, tab.active && s.activeTabText]}>{tab.icon}</Text>
           <Text style={[s.tabLabel, tab.active && s.activeTabText]}>{tab.title}</Text>
         </Pressable>
@@ -213,7 +214,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
       <PageHeader onBack={onBack} />
       <ScrollView style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={s.searchBox}>
-          <Text style={s.searchIcon}>âŒ•</Text>
+          <View style={s.searchIcon} accessibilityElementsHidden><View style={s.searchLens} /><View style={s.searchHandle} /></View>
           <TextInput
             accessibilityLabel="Search document type"
             onChangeText={setQuery}
@@ -223,17 +224,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
             style={s.searchInput}
             value={query}
           />
-          {query.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery('')}><Text style={s.clearSearch}>Ã—</Text></Pressable>}
-        </View>
-
-        <View style={s.intro}>
-          <Text style={s.introTitle}>A little less paperwork.</Text>
-          <Text style={s.introText}>Choose a document to review a sample request.</Text>
-        </View>
-
-        <View style={s.statusNotice}>
-          <Text style={s.statusTitle}>Request status and history</Text>
-          <Text style={s.statusText}>Not connected in this preview. Contact your barangay office to submit and track a request.</Text>
+          {query.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery('')} style={s.clearSearchButton}><Text style={s.clearSearch}>{'\u00D7'}</Text></Pressable>}
         </View>
 
         {personalDocuments.length > 0 && (
@@ -250,10 +241,6 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
         )}
         {filtered.length === 0 && <View style={s.emptyState}><Text style={s.emptyTitle}>No documents found</Text><Text style={s.emptyText}>Try another document name.</Text></View>}
 
-        <View style={s.feeNotice}>
-          <Text style={s.infoIcon}>â“˜</Text>
-          <Text style={s.feeNoticeText}>Fees shown are sample values and must be confirmed with your barangay office. Requests and payments are not submitted in this preview.</Text>
-        </View>
       </ScrollView>
       <BottomNavigation onNavigate={onNavigate} />
 
@@ -265,7 +252,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
               <>
                 <View style={s.sheetHeader}>
                   <View style={s.sheetTitleBlock}><Text style={s.modalTitle}>Payment review</Text><Text style={s.modalSubtitle}>Sample amounts only · payment is not available</Text></View>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Close payment review" onPress={closeRequest} style={s.closeButton}><Text style={s.closeText}>Ã—</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Close payment review" onPress={closeRequest} style={s.closeButton}><Text style={s.closeText}>{'\u00D7'}</Text></Pressable>
                 </View>
                 <ScrollView contentContainerStyle={s.sheetContent} showsVerticalScrollIndicator={false}>
                   <View style={s.paymentDocument}>
@@ -312,7 +299,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
               <>
                 <View style={s.sheetHeader}>
                   <View style={s.sheetTitleBlock}><Text style={s.modalTitle}>Review sample request</Text><Text style={s.modalSubtitle}>This preview does not submit a request or payment.</Text></View>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Close request form" onPress={closeRequest} style={s.closeButton}><Text style={s.closeText}>Ã—</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Close request form" onPress={closeRequest} style={s.closeButton}><Text style={s.closeText}>{'\u00D7'}</Text></Pressable>
                 </View>
                 <ScrollView contentContainerStyle={s.sheetContent} showsVerticalScrollIndicator={false}>
                   <View style={s.reviewCard}>
@@ -339,7 +326,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
               <>
                 <View style={s.sheetHeader}>
                   <View style={s.sheetTitleBlock}><Text style={s.modalTitle}>Document request</Text><Text style={s.modalSubtitle}>Preview the details before confirming at the barangay office.</Text></View>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Close request form" onPress={closeRequest} style={s.closeButton}><Text style={s.closeText}>Ã—</Text></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Close request form" onPress={closeRequest} style={s.closeButton}><Text style={s.closeText}>{'\u00D7'}</Text></Pressable>
                 </View>
                 <ScrollView contentContainerStyle={s.sheetContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                   <View style={s.selectedDocument}>
@@ -362,9 +349,9 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
 
                   <Text style={s.formLabel}>Purpose</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel={`Purpose: ${purpose}`} onPress={() => setPurposeOpen((open) => !open)} style={s.dropdown}>
-                    <Text style={s.dropdownValue}>{purpose}</Text><Text style={s.dropdownChevron}>{purposeOpen ? 'âŒƒ' : 'âŒ„'}</Text>
+                    <Text style={s.dropdownValue}>{purpose}</Text><Text style={s.dropdownChevron}>{purposeOpen ? '\u2303' : '\u2304'}</Text>
                   </Pressable>
-                  {purposeOpen && <View style={s.purposeOptions}>{PURPOSES.map((option) => <Pressable key={option} accessibilityRole="button" onPress={() => { setPurpose(option); setPurposeOpen(false); }} style={s.purposeOption}><Text style={[s.purposeOptionText, purpose === option && s.purposeOptionSelected]}>{option}</Text>{purpose === option && <Text style={s.optionCheck}>âœ“</Text>}</Pressable>)}</View>}
+                  {purposeOpen && <View style={s.purposeOptions}>{PURPOSES.map((option) => <Pressable key={option} accessibilityRole="button" onPress={() => { setPurpose(option); setPurposeOpen(false); }} style={s.purposeOption}><Text style={[s.purposeOptionText, purpose === option && s.purposeOptionSelected]}>{option}</Text>{purpose === option && <Text style={s.optionCheck}>{'\u2713'}</Text>}</Pressable>)}</View>}
 
                   <Text style={[s.formLabel, s.fulfillmentLabel]}>Fulfillment</Text>
                   <View style={s.fulfillmentRow}>{FULFILLMENT_OPTIONS.map((option) => {
@@ -400,7 +387,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: C.bg },
+  screen: { flex: 1, backgroundColor: C.bg, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0 },
   header: { backgroundColor: C.white, minHeight: 100, paddingHorizontal: 25, paddingTop: 12, paddingBottom: 17, flexDirection: 'row', alignItems: 'center' },
   backButton: { ...BUTTON_CONTAINER, height: 44, width: 44, borderRadius: 7, backgroundColor: C.iconBg, marginRight: 12 },
   backArrow: { color: C.blue, fontSize: 32, lineHeight: 35, marginTop: -3 },
@@ -408,40 +395,34 @@ const s = StyleSheet.create({
   pageTitle: { color: C.blue, fontSize: 21, lineHeight: 26, fontWeight: '700' },
   pageSubtitle: { color: C.muted, fontSize: 12, marginTop: 2 },
   scroll: { flex: 1 },
-  content: { paddingHorizontal: 25, paddingTop: 24, paddingBottom: 24 },
-  searchBox: { minHeight: 54, flexDirection: 'row', alignItems: 'center', backgroundColor: C.white, borderWidth: 1, borderColor: C.border, borderRadius: 7, paddingHorizontal: 15 },
-  searchIcon: { color: C.muted, fontSize: 25, width: 33 },
-  searchInput: { flex: 1, color: C.navy, fontSize: 15, paddingVertical: 0 },
-  clearSearch: { color: C.muted, fontSize: 24, paddingLeft: 8 },
-  intro: { marginTop: 20, marginBottom: 23 },
-  introTitle: { color: C.navy, fontSize: 27, lineHeight: 33, fontWeight: '700' },
-  introText: { color: C.muted, fontSize: 15, marginTop: 5 },
-  statusNotice: { backgroundColor: C.white, borderWidth: 1, borderColor: C.border, borderLeftWidth: 3, borderLeftColor: C.gold, padding: 13, marginBottom: 19 },
-  statusTitle: { color: C.navy, fontSize: 14, fontWeight: '700' },
-  statusText: { color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
+  content: { paddingHorizontal: 18, paddingTop: 10, paddingBottom: 32 },
+  searchBox: { minHeight: 52, flexDirection: 'row', alignItems: 'center', backgroundColor: C.white, borderWidth: 1, borderColor: C.border, borderRadius: 10, paddingHorizontal: 13, marginBottom: 19 },
+  searchIcon: { width: 30, height: 28, alignItems: 'center', justifyContent: 'center', marginRight: 5 },
+  searchLens: { width: 15, height: 15, borderRadius: 8, borderWidth: 2, borderColor: C.muted, position: 'absolute', top: 3, left: 4 },
+  searchHandle: { width: 9, height: 2, backgroundColor: C.muted, position: 'absolute', top: 19, left: 18, transform: [{ rotate: '45deg' }] },
+  searchInput: { flex: 1, minWidth: 0, color: C.navy, fontSize: 15, paddingVertical: 0, textAlignVertical: 'center' },
+  clearSearchButton: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center', marginRight: -5 },
+  clearSearch: { color: C.muted, fontSize: 23, lineHeight: 27 },
   section: { marginBottom: 20 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11 },
   sectionTitle: { color: C.navy, fontSize: 18, fontWeight: '700' },
   count: { color: C.muted, fontSize: 13 },
-  documentCard: { backgroundColor: C.white, borderRadius: 8, borderWidth: 1, borderColor: C.border, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 14, marginBottom: 12 },
-  documentInfo: { flexDirection: 'row', alignItems: 'flex-start' },
+  documentCard: { width: '100%', backgroundColor: C.white, borderRadius: 12, borderWidth: 1, borderColor: C.border, paddingHorizontal: 14, paddingTop: 14, paddingBottom: 13, marginBottom: 11 },
+  documentInfo: { flexDirection: 'row', alignItems: 'flex-start', minWidth: 0 },
   documentIconBox: { width: 42, height: 42, borderRadius: 7, backgroundColor: C.iconBg, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   documentIcon: { color: C.blue, fontSize: 23, fontWeight: '600' },
-  documentCopy: { flex: 1, paddingTop: 1 },
+  documentCopy: { flex: 1, minWidth: 0, paddingTop: 1 },
   documentName: { color: C.navy, fontSize: 17, lineHeight: 21, fontWeight: '700' },
   description: { color: C.muted, fontSize: 14, lineHeight: 20, marginTop: 3 },
-  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 11 },
+  cardFooter: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 9, marginTop: 12 },
   feeLabel: { color: C.muted, fontSize: 12, marginBottom: 1 },
   fee: { color: C.blue, fontSize: 19, lineHeight: 23, fontWeight: '700' },
   freeFee: { color: C.teal },
-  requestButton: { ...BUTTON_CONTAINER, width: 142, height: 45, borderRadius: 7, backgroundColor: C.blue },
+  requestButton: { ...BUTTON_CONTAINER, minWidth: 132, height: 44, borderRadius: 9, backgroundColor: C.blue, paddingHorizontal: 14 },
   requestButtonText: { ...BUTTON_LABEL, color: C.white, fontSize: 14, fontWeight: '600' },
   emptyState: { alignItems: 'center', paddingVertical: 35 },
   emptyTitle: { color: C.navy, fontSize: 17, fontWeight: '700' },
   emptyText: { color: C.muted, fontSize: 14, marginTop: 5 },
-  feeNotice: { minHeight: 60, flexDirection: 'row', alignItems: 'center', backgroundColor: C.mint, borderLeftWidth: 3, borderLeftColor: C.gold, paddingHorizontal: 14, paddingVertical: 11, marginTop: 0, marginBottom: 2 },
-  infoIcon: { width: 24, color: C.teal, fontSize: 16, fontWeight: '700' },
-  feeNoticeText: { flex: 1, color: C.teal, fontSize: 12, lineHeight: 18, paddingLeft: 2 },
   requirementsNotice: { backgroundColor: C.bg, borderLeftWidth: 3, borderLeftColor: C.gold, padding: 12, marginBottom: 16 },
   requirementsTitle: { color: C.navy, fontSize: 14, fontWeight: '700' },
   requirementsText: { color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
@@ -468,7 +449,7 @@ const s = StyleSheet.create({
   paymentStatusNotice: { backgroundColor: '#F5E8E4', borderLeftWidth: 3, borderLeftColor: '#8A3B32', padding: 12, marginTop: 16 },
   paymentStatusTitle: { color: '#8A3B32', fontSize: 13, fontWeight: '700' },
   paymentStatusText: { color: C.navy, fontSize: 12, lineHeight: 18, marginTop: 4 },
-  bottomBar: { minHeight: 82, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, flexDirection: 'row', backgroundColor: C.white, borderTopWidth: 1, borderColor: '#E7ECF2' },
+  bottomBar: { minHeight: 82, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Platform.OS === 'android' ? 26 : 8, flexDirection: 'row', backgroundColor: C.white, borderTopWidth: 1, borderColor: '#E7ECF2' },
   tab: { flex: 1, minWidth: 0, flexShrink: 1, borderRadius: 6, alignItems: 'center', justifyContent: 'center', gap: 2 },
   activeTab: { backgroundColor: C.active },
   tabIcon: { color: C.inactive, fontSize: 23, lineHeight: 27 },

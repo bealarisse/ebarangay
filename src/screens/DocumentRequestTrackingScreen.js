@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
+import { BottomNavigation } from './HomeScreen';
 
 const C = {
   background: '#F7F5EC',
@@ -112,7 +113,7 @@ function ProgressTimeline({ status }) {
   );
 }
 
-export default function DocumentRequestTrackingScreen({ onBack }) {
+export default function DocumentRequestTrackingScreen({ onBack, onNavigate }) {
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [activeFilter, setActiveFilter] = useState('All');
   const filteredRequests = activeFilter === 'All'
@@ -132,12 +133,7 @@ export default function DocumentRequestTrackingScreen({ onBack }) {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.previewNotice}>
-          <Text style={styles.previewTitle}>Preview only · Sample records</Text>
-          <Text style={styles.previewText}>These examples are not real requests and are not connected to barangay records. Statuses are not live.</Text>
-        </View>
-
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {selectedRequest ? (
           <>
             <View style={styles.detailHeading}>
@@ -213,12 +209,14 @@ export default function DocumentRequestTrackingScreen({ onBack }) {
           </View>
         )}
       </ScrollView>
+      <BottomNavigation active="My Requests" onChange={onNavigate} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
+  scroll: { flex: 1 },
   header: { minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, backgroundColor: C.white, borderBottomWidth: 1, borderBottomColor: C.border },
   backButton: { ...BUTTON_CONTAINER, width: 46, height: 46, marginRight: 10 },
   backArrow: { color: C.primary, fontSize: 34, lineHeight: 38 },
@@ -226,9 +224,6 @@ const styles = StyleSheet.create({
   headerTitle: { color: C.primary, fontSize: 20, fontWeight: '700' },
   headerSubtitle: { color: C.muted, fontSize: 13, marginTop: 2 },
   content: { padding: 18, paddingBottom: 30 },
-  previewNotice: { backgroundColor: C.sage, borderLeftWidth: 4, borderLeftColor: C.gold, padding: 13, marginBottom: 21 },
-  previewTitle: { color: C.primary, fontSize: 13, fontWeight: '700' },
-  previewText: { color: C.text, fontSize: 12, lineHeight: 18, marginTop: 4 },
   sectionHeading: { color: C.text, fontSize: 18, lineHeight: 23, fontWeight: '700' },
   sectionSubtitle: { color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 3, marginBottom: 12 },
   filters: { flexDirection: 'row', flexGrow: 0, flexShrink: 0, alignItems: 'center', paddingVertical: 2, gap: 7 },

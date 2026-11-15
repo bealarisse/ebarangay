@@ -224,11 +224,6 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false }
         </View>
       </View>}
 
-      <View style={styles.previewNotice}>
-        <Text style={styles.previewTitle}>Frontend-only workflow</Text>
-        <Text style={styles.previewText}>Requests and status changes below are sample UI state only. Changes are not saved permanently and no resident notifications are sent.</Text>
-      </View>
-
       <View style={styles.searchWrap}>
         <TextInput
           accessibilityLabel="Search requests"
@@ -385,9 +380,6 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1 },
   headerTitle: { color: C.primary, fontSize: 18, fontWeight: '700' },
   headerSubtitle: { color: C.muted, fontSize: 11, marginTop: 3 },
-  previewNotice: { backgroundColor: C.sage, borderLeftWidth: 4, borderLeftColor: C.gold, paddingHorizontal: 13, paddingVertical: 10, marginHorizontal: 14, marginTop: 12 },
-  previewTitle: { color: C.primary, fontSize: 12, fontWeight: '700' },
-  previewText: { color: C.text, fontSize: 11, lineHeight: 16, marginTop: 3 },
   searchWrap: { marginHorizontal: 14, marginTop: 12 },
   searchInput: { minHeight: 46, borderWidth: 1, borderColor: C.border, backgroundColor: C.white, paddingHorizontal: 12, color: C.text, fontSize: 13 },
   filterScroll: { height: 50, flexGrow: 0, flexShrink: 0 },

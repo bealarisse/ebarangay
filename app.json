@@ -10,7 +10,10 @@
         {
           "locationWhenInUsePermission": "Allow e-Barangay to use your location only when you tap Use Current Location to fill in an incident address."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker",
+      "expo-notifications",
+      "expo-status-bar"
     ],
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -23,10 +26,19 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      }
+      },
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "ba212a36-e06a-4bb4-b19e-1fee990a7569"
+      }
     }
   }
 }

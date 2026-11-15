@@ -98,11 +98,6 @@ export default function AdminIncidentReportsScreen({ onBack, embedded = false })
         <View style={styles.headerCopy}><Text style={styles.headerTitle}>Incident report management</Text><Text style={styles.headerSubtitle}>Indang, Cavite · Admin preview</Text></View>
       </View>}
 
-      <View style={styles.notice}>
-        <Text style={styles.noticeTitle}>Sample reports only</Text>
-        <Text style={styles.noticeText}>These examples are not submitted by real residents. Status changes and internal notes stay in local screen state; no backend is connected.</Text>
-      </View>
-
       <View style={styles.filterPanel}>
         <FilterSelect label="Category" value={categoryFilter} values={['All', ...CATEGORIES]} onChange={setCategoryFilter} />
         <FilterSelect label="Status" value={statusFilter} values={['All', ...STATUSES]} onChange={setStatusFilter} />
@@ -182,9 +177,6 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1 },
   headerTitle: { color: C.white, fontSize: 18, fontWeight: '700' },
   headerSubtitle: { color: '#E1E8E2', fontSize: 12, marginTop: 2 },
-  notice: { backgroundColor: C.sage, borderLeftWidth: 4, borderLeftColor: C.gold, padding: 12, marginHorizontal: 15, marginTop: 13 },
-  noticeTitle: { color: C.primary, fontSize: 12, fontWeight: '700' },
-  noticeText: { color: C.text, fontSize: 11, lineHeight: 16, marginTop: 3 },
   filterPanel: { paddingTop: 9, paddingBottom: 2 },
   filterGroup: { marginTop: 7 },
   filterLabel: { color: C.text, fontSize: 11, fontWeight: '700', paddingHorizontal: 16, marginBottom: 6 },

@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Alert,
+  ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -15,57 +17,76 @@ import {
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 
 const COLORS = {
-  background: '#F7F5EC',
-  white: '#FFFFFF',
-  blue: '#244C3B',
-  navy: '#303A35',
-  muted: '#5F6A63',
-  teal: '#244C3B',
-  border: '#D8DED5',
-  iconBackground: '#DCE8DE',
-  gold: '#B69A5A',
-  emergency: '#DCE8DE',
-  red: '#244C3B',
+  background: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35',
+  muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', gold: '#B69A5A',
+  danger: '#9C3D32', dangerBackground: '#F7EAE7',
 };
 
-function PlaceholderLink({ children, onPress, style }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={style}>
-      {children}
-    </Pressable>
-  );
+function validateLogin(identity, password) {
+  const errors = {};
+  if (!identity.trim()) errors.identity = 'Enter an email address.';
+  if (!password) errors.password = 'Enter your password.';
+  return errors;
 }
 
-export default function LoginScreen({ onLogin, onAdminPortal }) {
+export default function LoginScreen({ onLogin }) {
   const [identity, setIdentity] = useState('');
   const [password, setPassword] = useState('');
+  const [selectedRole, setSelectedRole] = useState('resident');
   const [showPassword, setShowPassword] = useState(false);
+  const [errors, setErrors] = useState({});
+  const [loginError, setLoginError] = useState('');
+  const [focusedField, setFocusedField] = useState(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const passwordRef = useRef(null);
+  const submittingRef = useRef(false);
 
-  const handleLogin = () => {
-    if (!identity.trim() || !password) {
-      Alert.alert('Missing information', 'Enter your mobile number or email and password.');
-      return;
+  const handleLogin = async () => {
+    Keyboard.dismiss();
+    if (submittingRef.current) return;
+    const nextErrors = validateLogin(identity, password);
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) return;
+
+    if (!onLogin) return;
+    submittingRef.current = true;
+    setIsLoading(true);
+    try {
+      await onLogin(identity.trim(), password, selectedRole);
+    } catch (error) {
+      setLoginError(error.message || 'Unable to sign in. Please try again.');
+    } finally {
+      submittingRef.current = false;
+      setIsLoading(false);
     }
-    // TODO: Connect to backend authentication API
-    onLogin?.();
   };
 
-  const comingSoon = (feature) => Alert.alert(feature, 'This feature will be available soon.');
+  const showUnavailable = (feature) => Alert.alert(feature, 'This feature is not available yet.');
+  const openEmergencyDialer = async () => {
+    try {
+      await Linking.openURL('tel:911');
+    } catch {
+      Alert.alert('Unable to open dialer', 'Please dial 911 from your phone for police, fire, or medical emergencies.');
+    }
+  };
+  const updateIdentity = (value) => {
+    setIdentity(value);
+    setLoginError('');
+    if (errors.identity) setErrors((current) => ({ ...current, identity: undefined }));
+  };
+  const updatePassword = (value) => {
+    setPassword(value);
+    setLoginError('');
+    if (errors.password) setErrors((current) => ({ ...current, password: undefined }));
+  };
 
   return (
     <View style={styles.safeArea}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.branding}>
-            <View style={styles.logoTile}>
+            <View style={styles.logoTile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <Text style={styles.buildingIcon}>♜</Text>
               <View style={styles.buildingBase} />
             </View>
@@ -75,91 +96,115 @@ export default function LoginScreen({ onLogin, onAdminPortal }) {
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.welcome}>Welcome back!</Text>
-            <Text style={styles.subtitle}>Log in to your community services.</Text>
+            <Text style={styles.welcome}>Welcome back</Text>
+            <Text style={styles.subtitle}>Demo mode · Enter any email and password.</Text>
+
+            <View style={styles.roleGroup} accessibilityRole="radiogroup" accessibilityLabel="Choose account type">
+              <Text style={styles.label}>Continue as</Text>
+              <View style={styles.roleOptions}>
+                {[
+                  { value: 'resident', label: 'Resident' },
+                  { value: 'admin', label: 'Administrator' },
+                ].map((role) => {
+                  const selected = selectedRole === role.value;
+                  return (
+                    <Pressable
+                      key={role.value}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => setSelectedRole(role.value)}
+                      style={[styles.roleOption, selected && styles.roleOptionSelected]}
+                    >
+                      <Text style={[styles.roleOptionText, selected && styles.roleOptionTextSelected]}>{role.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Mobile Number/Email</Text>
+              <Text style={styles.label}>Email Address</Text>
               <TextInput
-                accessibilityLabel="Mobile Number or Email"
+                accessibilityLabel="Email address"
+                accessibilityHint={errors.identity || 'Enter any email address'}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
-                onChangeText={setIdentity}
-                placeholder="Enter mobile number or email"
+                onBlur={() => setFocusedField(null)}
+                onChangeText={updateIdentity}
+                onFocus={() => setFocusedField('identity')}
+                onSubmitEditing={() => passwordRef.current?.focus()}
+                placeholder="Enter your email address"
                 placeholderTextColor={COLORS.muted}
                 returnKeyType="next"
-                style={styles.input}
+                style={[styles.input, focusedField === 'identity' && styles.inputFocused, errors.identity && styles.inputError]}
                 value={identity}
+                textContentType="username"
               />
+              {errors.identity ? <Text accessibilityRole="alert" style={styles.errorText}>{errors.identity}</Text> : null}
             </View>
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Password</Text>
-              <View style={styles.passwordWrap}>
+              <View style={[styles.passwordWrap, focusedField === 'password' && styles.inputFocused, errors.password && styles.inputError]}>
                 <TextInput
+                  ref={passwordRef}
                   accessibilityLabel="Password"
-                  onChangeText={setPassword}
+                  accessibilityHint={errors.password || undefined}
+                  onBlur={() => setFocusedField(null)}
+                  onChangeText={updatePassword}
+                  onFocus={() => setFocusedField('password')}
+                  onSubmitEditing={handleLogin}
                   placeholder="Enter your password"
                   placeholderTextColor={COLORS.muted}
-                  returnKeyType="done"
+                  returnKeyType="go"
                   secureTextEntry={!showPassword}
-                  style={[styles.input, styles.passwordInput]}
+                  style={styles.passwordInput}
                   value={password}
+                  textContentType="password"
                 />
                 <Pressable
                   accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                   accessibilityRole="button"
+                  accessibilityState={{ selected: showPassword }}
+                  hitSlop={4}
                   onPress={() => setShowPassword((visible) => !visible)}
-                  style={styles.eyeButton}
+                  style={({ pressed }) => [styles.eyeButton, pressed && styles.pressed]}
                 >
-                  <Text style={styles.eyeIcon}>{showPassword ? '◉' : '◎'}</Text>
+                  <Text style={styles.eyeLabel}>{showPassword ? 'Hide' : 'Show'}</Text>
                 </Pressable>
               </View>
+              {errors.password ? <Text accessibilityRole="alert" style={styles.errorText}>{errors.password}</Text> : null}
             </View>
 
-            <Pressable accessibilityRole="button" onPress={handleLogin} style={styles.primaryButton}>
-              <Text style={styles.primaryButtonText}>Log In</Text>
+            <Pressable accessibilityRole="button" accessibilityState={{ disabled: isLoading }} disabled={isLoading} onPress={handleLogin} style={({ pressed }) => [styles.primaryButton, pressed && !isLoading && styles.pressed, isLoading && styles.disabledButton]}>
+              {isLoading ? <ActivityIndicator color={COLORS.white} /> : <Text style={styles.primaryButtonText}>Log In</Text>}
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => comingSoon('Create Account') /* TODO: Navigate to Create Account screen */}
-              style={styles.secondaryButton}
-            >
+            {loginError ? <Text accessibilityRole="alert" style={styles.errorText}>{loginError}</Text> : null}
+            <Pressable accessibilityRole="button" onPress={() => showUnavailable('Create Account')} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
               <Text style={styles.secondaryButtonText}>Create Account</Text>
             </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => showUnavailable('Forgot Password')} style={({ pressed }) => [styles.forgotButton, pressed && styles.pressed]}>
+              <Text style={styles.forgotText}>Forgot Password?</Text>
+            </Pressable>
           </View>
-
-          <Pressable accessibilityRole="button" onPress={onLogin} style={styles.previewButton}>
-            <Text style={styles.previewText}>Preview dashboard</Text>
-          </Pressable>
-
-          <PlaceholderLink
-            onPress={() => comingSoon('Forgot Password') /* TODO: Connect to Forgot Password flow */}
-            style={styles.forgotButton}
-          >
-            <Text style={styles.forgotText}>Forgot Password?</Text>
-          </PlaceholderLink>
-
-          <Pressable accessibilityRole="button" onPress={onAdminPortal} style={styles.adminPortalButton}>
-            <Text style={styles.adminPortalText}>Administrator portal</Text>
-          </Pressable>
 
           <View style={styles.emergencySection}>
             <View style={styles.divider} />
             <Text style={styles.emergencyIntro}>Emergency help is available without logging in.</Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => Linking.openURL('tel:911')}
-              style={styles.hotlineCard}
-            >
-              <Text style={styles.phoneIcon}>♧</Text>
-              <View style={styles.hotlineCopy}>
-                <Text style={styles.hotlineTitle}>Emergency Hotlines</Text>
-                <Text style={styles.hotlineSubtitle}>Police, fire or medical help • Call 911</Text>
+            <View style={styles.hotlineCard}>
+              <View style={styles.hotlineDetails}>
+                <Text style={styles.phoneIcon} accessibilityElementsHidden>☎</Text>
+                <View style={styles.hotlineCopy}>
+                  <Text style={styles.hotlineTitle}>Emergency Assistance</Text>
+                  <Text style={styles.hotlineNumber}>911 – Police, Fire, and Medical Emergencies</Text>
+                </View>
               </View>
-              <Text style={styles.chevron}>›</Text>
-            </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Call Emergency Services. Opens the phone dialer with 911." onPress={openEmergencyDialer} style={({ pressed }) => [styles.callButton, pressed && styles.callButtonPressed]}>
+                <Text style={styles.callButtonText}>Call Emergency Services</Text>
+              </Pressable>
+            </View>
+            <Text style={styles.dialerNote}>Tapping opens your phone dialer.</Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -170,41 +215,52 @@ export default function LoginScreen({ onLogin, onAdminPortal }) {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background, paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight || 0 : 0 },
   flex: { flex: 1 },
-  scrollContent: { paddingHorizontal: 24, paddingTop: 18, paddingBottom: 22 },
-  branding: { alignItems: 'center', marginBottom: 30 },
-  logoTile: { width: 80, height: 80, borderRadius: 14, backgroundColor: COLORS.iconBackground, alignItems: 'center', justifyContent: 'center', marginBottom: 17 },
-  buildingIcon: { color: COLORS.blue, fontSize: 40, lineHeight: 46, transform: [{ rotate: '180deg' }] },
-  buildingBase: { position: 'absolute', width: 30, height: 2, borderRadius: 1, bottom: 20, backgroundColor: COLORS.blue },
-  appName: { color: COLORS.blue, fontSize: 30, fontWeight: '700', lineHeight: 36 },
-  tagline: { color: COLORS.muted, fontSize: 16, marginTop: 4 },
-  location: { color: COLORS.teal, fontSize: 14, marginTop: 17 },
-  card: { backgroundColor: COLORS.white, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, padding: 24 },
-  welcome: { color: COLORS.navy, fontSize: 26, lineHeight: 32, fontWeight: '700' },
-  subtitle: { color: COLORS.muted, fontSize: 16, marginTop: 7, marginBottom: 25 },
-  fieldGroup: { marginBottom: 20 },
-  label: { color: '#263956', fontSize: 14, fontWeight: '500', marginBottom: 8 },
-  input: { height: 54, borderWidth: 1, borderColor: COLORS.border, borderRadius: 7, paddingHorizontal: 13, color: COLORS.navy, fontSize: 16, backgroundColor: COLORS.white },
-  passwordWrap: { position: 'relative', justifyContent: 'center' },
-  passwordInput: { paddingRight: 52 },
-  eyeButton: { position: 'absolute', right: 0, top: 0, width: 48, height: 54, alignItems: 'center', justifyContent: 'center' },
-  eyeIcon: { fontSize: 22, lineHeight: 26, color: COLORS.muted },
-  primaryButton: { ...BUTTON_CONTAINER, height: 54, borderRadius: 7, backgroundColor: COLORS.blue, marginTop: 3 },
-  primaryButtonText: { ...BUTTON_LABEL, color: COLORS.white, fontSize: 16, fontWeight: '700' },
-  secondaryButton: { ...BUTTON_CONTAINER, height: 54, borderRadius: 7, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white, marginTop: 12 },
-  secondaryButtonText: { ...BUTTON_LABEL, color: COLORS.blue, fontSize: 16, fontWeight: '700' },
-  forgotButton: { alignSelf: 'center', paddingVertical: 27 },
-  forgotText: { color: COLORS.blue, fontSize: 16, fontWeight: '700' },
-  adminPortalButton: { ...BUTTON_CONTAINER, alignSelf: 'center', minHeight: 44, paddingHorizontal: 12, marginBottom: 17 },
-  adminPortalText: { color: COLORS.muted, fontSize: 13, fontWeight: '600', textDecorationLine: 'underline' },
-  emergencySection: { marginTop: 1 },
-  previewButton: { ...BUTTON_CONTAINER, alignSelf: 'center', paddingVertical: 12 },
-  previewText: { color: COLORS.muted, fontSize: 13, textDecorationLine: 'underline' },
-  divider: { height: 1, backgroundColor: '#E5EAF1', marginBottom: 17 },
-  emergencyIntro: { color: COLORS.muted, fontSize: 14, textAlign: 'center', marginBottom: 16 },
-  hotlineCard: { minHeight: 70, backgroundColor: COLORS.emergency, borderRadius: 7, borderLeftWidth: 3, borderLeftColor: COLORS.gold, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center' },
-  phoneIcon: { color: COLORS.red, fontSize: 25, width: 32, fontWeight: '700' },
-  hotlineCopy: { flex: 1, paddingLeft: 4 },
-  hotlineTitle: { color: COLORS.red, fontSize: 16, fontWeight: '700' },
-  hotlineSubtitle: { color: COLORS.muted, fontSize: 14, marginTop: 3 },
-  chevron: { color: COLORS.red, fontSize: 29, lineHeight: 32, paddingLeft: 8 },
+  scrollContent: { flexGrow: 1, width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 22, paddingTop: 18, paddingBottom: 26 },
+  branding: { alignItems: 'center', marginBottom: 23 },
+  logoTile: { width: 72, height: 72, borderRadius: 16, backgroundColor: COLORS.sage, alignItems: 'center', justifyContent: 'center', marginBottom: 11 },
+  buildingIcon: { color: COLORS.primary, fontSize: 38, lineHeight: 44, transform: [{ rotate: '180deg' }] },
+  buildingBase: { position: 'absolute', width: 28, height: 2, borderRadius: 1, bottom: 17, backgroundColor: COLORS.primary },
+  appName: { color: COLORS.primary, fontSize: 28, fontWeight: '700', lineHeight: 34 },
+  tagline: { color: COLORS.muted, fontSize: 15, marginTop: 3 },
+  location: { color: COLORS.primary, fontSize: 13, marginTop: 8, fontWeight: '600' },
+  card: { backgroundColor: COLORS.white, borderRadius: 16, borderWidth: 1, borderColor: COLORS.border, padding: 20 },
+  welcome: { color: COLORS.text, fontSize: 24, lineHeight: 30, fontWeight: '700' },
+  subtitle: { color: COLORS.muted, fontSize: 14, lineHeight: 20, marginTop: 4, marginBottom: 20 },
+  roleGroup: { marginBottom: 16 },
+  roleOptions: { flexDirection: 'row', gap: 10 },
+  roleOption: { ...BUTTON_CONTAINER, flex: 1, minHeight: 42, borderWidth: 1, borderColor: COLORS.border, borderRadius: 9, backgroundColor: COLORS.white, paddingHorizontal: 8 },
+  roleOptionSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.sage },
+  roleOptionText: { ...BUTTON_LABEL, color: COLORS.muted, fontSize: 13, fontWeight: '600' },
+  roleOptionTextSelected: { color: COLORS.primary, fontWeight: '700' },
+  fieldGroup: { marginBottom: 15 },
+  label: { color: COLORS.text, fontSize: 13, fontWeight: '600', marginBottom: 7 },
+  input: { height: 50, borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, paddingHorizontal: 13, color: COLORS.text, fontSize: 15, backgroundColor: COLORS.white },
+  inputFocused: { borderColor: COLORS.primary, borderWidth: 2 },
+  inputError: { borderColor: COLORS.danger },
+  passwordWrap: { height: 50, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, borderRadius: 10, backgroundColor: COLORS.white },
+  passwordInput: { flex: 1, height: '100%', paddingHorizontal: 13, color: COLORS.text, fontSize: 15 },
+  eyeButton: { minWidth: 58, height: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 8, marginRight: 2 },
+  eyeLabel: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
+  errorText: { color: COLORS.danger, fontSize: 12, lineHeight: 17, marginTop: 5 },
+  primaryButton: { ...BUTTON_CONTAINER, height: 50, borderRadius: 10, backgroundColor: COLORS.primary, marginTop: 3 },
+  primaryButtonText: { ...BUTTON_LABEL, color: COLORS.white, fontSize: 15, fontWeight: '700' },
+  secondaryButton: { ...BUTTON_CONTAINER, height: 50, borderRadius: 10, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white, marginTop: 10 },
+  secondaryButtonText: { ...BUTTON_LABEL, color: COLORS.primary, fontSize: 15, fontWeight: '700' },
+  forgotButton: { ...BUTTON_CONTAINER, alignSelf: 'center', minHeight: 44, paddingHorizontal: 12, marginTop: 4 },
+  forgotText: { color: COLORS.primary, fontSize: 14, fontWeight: '700' },
+  emergencySection: { marginTop: 2 },
+  divider: { height: 1, backgroundColor: COLORS.border, marginBottom: 15 },
+  emergencyIntro: { color: COLORS.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginBottom: 12 },
+  hotlineCard: { width: '100%', alignSelf: 'stretch', backgroundColor: '#F5E8E4', borderRadius: 14, borderWidth: 1, borderColor: '#E7C9C2', borderLeftWidth: 4, borderLeftColor: COLORS.danger, padding: 14 },
+  hotlineDetails: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 9 },
+  phoneIcon: { color: COLORS.danger, fontSize: 25, width: 32, textAlign: 'center' },
+  hotlineCopy: { flex: 1, minWidth: 0 },
+  hotlineTitle: { color: COLORS.danger, fontSize: 15, fontWeight: '700' },
+  hotlineNumber: { color: COLORS.text, fontSize: 13, lineHeight: 18, fontWeight: '600', marginTop: 3 },
+  callButton: { ...BUTTON_CONTAINER, width: '100%', minHeight: 46, borderRadius: 9, backgroundColor: COLORS.danger, paddingHorizontal: 10, marginTop: 13 },
+  callButtonPressed: { opacity: 0.84 },
+  callButtonText: { ...BUTTON_LABEL, color: COLORS.white, fontSize: 14, fontWeight: '700' },
+  dialerNote: { color: COLORS.muted, fontSize: 11, lineHeight: 16, textAlign: 'center', alignSelf: 'center', marginTop: 7, paddingHorizontal: 8 },
+  pressed: { opacity: 0.82 },
+  disabledButton: { opacity: 0.72 },
 });

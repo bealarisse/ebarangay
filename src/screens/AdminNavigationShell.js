@@ -5,11 +5,12 @@ const C = {
 };
 
 const TABS = [
-  { label: 'Home', icon: '⌂' },
-  { label: 'Requests', icon: '▤' },
-  { label: 'Reports', icon: '⚑' },
-  { label: 'Announcements', icon: '◉' },
-  { label: 'Calendar', icon: '▦' },
+  { label: 'Home', icon: '\u2302' },
+  { label: 'Requests', icon: '\u25a4' },
+  { label: 'Reports', icon: '\u2691' },
+  { label: 'Announcements', icon: '\u25c9' },
+  { label: 'Calendar', icon: '\u25a6' },
+  { label: 'Profile', icon: '\u25cb' },
 ];
 
 export default function AdminNavigationShell({ activeTab, onNavigate, children }) {
@@ -26,7 +27,7 @@ export default function AdminNavigationShell({ activeTab, onNavigate, children }
                   key={tab.label}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
-                  accessibilityLabel={`${tab.label}${selected ? ', selected' : ''}`}
+                  accessibilityLabel={`Open ${tab.label}${selected ? ', selected' : ''}`}
                   onPress={() => onNavigate(tab.label)}
                   style={[styles.tab, selected && styles.tabActive]}
                 >
@@ -49,7 +50,7 @@ const styles = StyleSheet.create({
   bottomSafeArea: { backgroundColor: C.white, paddingBottom: Platform.OS === 'android' ? 24 : 20 },
   bottomBar: {
     minHeight: 68,
-    paddingHorizontal: 5,
+    paddingHorizontal: 4,
     paddingTop: 5,
     paddingBottom: 4,
     flexDirection: 'row',
@@ -61,7 +62,7 @@ const styles = StyleSheet.create({
   },
   tab: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 1 },
   tabActive: { backgroundColor: C.active },
-  tabIcon: { color: C.muted, fontSize: 21, lineHeight: 25 },
-  tabLabel: { color: C.muted, fontSize: 9, fontWeight: '600' },
+  tabIcon: { color: C.muted, fontSize: 19, lineHeight: 22 },
+  tabLabel: { color: C.muted, fontSize: 8, fontWeight: '600' },
   tabSelected: { color: C.primary, fontWeight: '700' },
 });

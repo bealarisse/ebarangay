@@ -16,13 +16,12 @@ const C = {
   border: '#D8DED5', gold: '#B69A5A',
 };
 
-const SERVICES = [
+const HOME_FEATURES = [
   { icon: '▤', title: 'Request Documents', detail: 'Clearance & certificates' },
   { icon: '⚑', title: 'Report Incident', detail: 'Let your barangay know' },
   { icon: '◉', title: 'Announcements', detail: 'Notices & local updates' },
   { icon: '▦', title: 'Community Calendar', detail: 'Events & activities' },
   { icon: '☎', title: 'Emergency Contacts', detail: 'Police, fire & medical' },
-  { icon: '⚒', title: 'Barangay Services', detail: 'Find the help you need' },
 ];
 
 const NEWS = [
@@ -49,9 +48,9 @@ function Header({ onNotification }) {
   );
 }
 
-function ServiceCard({ item, onPress }) {
+function ServiceCard({ item, onPress, style }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress || (() => showPlaceholder(item.title))} style={s.serviceCard}>
+    <Pressable accessibilityRole="button" onPress={onPress || (() => showPlaceholder(item.title))} style={[s.serviceCard, style]}>
       <View style={s.serviceIconBox}><Text style={s.serviceIcon}>{item.icon}</Text></View>
       <Text style={s.serviceTitle}>{item.title}</Text>
       <Text style={s.serviceDetail}>{item.detail}</Text>
@@ -75,9 +74,9 @@ function NewsCard({ item }) {
   );
 }
 
-function BottomNavigation({ active, onChange }) {
+export function BottomNavigation({ active, onChange }) {
   const tabs = [
-    { label: 'Home', icon: '⌂' }, { label: 'Services', icon: '▦' },
+    { label: 'Home', icon: '⌂' }, { label: 'Documents', icon: '▤' },
     { label: 'My Requests', icon: '▤' }, { label: 'Profile', icon: '○' },
   ];
   return (
@@ -85,7 +84,7 @@ function BottomNavigation({ active, onChange }) {
       {tabs.map((tab) => {
         const selected = active === tab.label;
         return (
-          <Pressable key={tab.label} accessibilityRole="button" onPress={() => onChange(tab.label)} style={[s.tab, selected && s.tabActive]}>
+          <Pressable key={tab.label} accessibilityRole="button" accessibilityLabel={`Open ${tab.label}`} onPress={() => onChange(tab.label)} style={[s.tab, selected && s.tabActive]}>
             <Text style={[s.tabIcon, selected && s.tabSelected]}>{tab.icon}</Text>
             <Text style={[s.tabLabel, selected && s.tabSelected]}>{tab.label}</Text>
           </Pressable>
@@ -95,12 +94,13 @@ function BottomNavigation({ active, onChange }) {
   );
 }
 
-export default function HomeScreen({ onLogout, onRequestDocuments, onReportIncident, onCommunityCalendar, onEmergencyContacts, onMyRequests, onAnnouncements }) {
+export default function HomeScreen({ onRequestDocuments, onReportIncident, onCommunityCalendar, onEmergencyContacts, onMyRequests, onAnnouncements, onProfile }) {
   const [activeTab, setActiveTab] = useState('Home');
   const tabChanged = (tab) => {
     setActiveTab(tab);
-    if (tab === 'Services') onRequestDocuments?.();
+    if (tab === 'Documents') onRequestDocuments?.();
     else if (tab === 'My Requests') onMyRequests?.();
+    else if (tab === 'Profile') onProfile?.();
     else if (tab !== 'Home') showPlaceholder(tab);
   };
 
@@ -110,13 +110,13 @@ export default function HomeScreen({ onLogout, onRequestDocuments, onReportIncid
       <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View style={s.topArea}>
           <Header onNotification={() => showPlaceholder('Notifications')} />
-          <Pressable onLongPress={onLogout} style={s.welcome} accessibilityHint="Long press to return to login preview">
+          <View style={s.welcome}>
             <View style={s.avatar}><Text style={s.initials}>JD</Text></View>
             <View>
               <Text style={s.greeting}>Hello, Juan!</Text>
               <Text style={s.greetingDetail}>Your community, connected.</Text>
             </View>
-          </Pressable>
+          </View>
         </View>
 
         <View style={s.mainArea}>
@@ -131,7 +131,7 @@ export default function HomeScreen({ onLogout, onRequestDocuments, onReportIncid
           </View>
           <Text style={s.sectionTitle}>How can we help?</Text>
           <View style={s.grid}>
-            {SERVICES.map((item) => <ServiceCard key={item.title} item={item} onPress={item.title === 'Request Documents' ? onRequestDocuments : item.title === 'Report Incident' ? onReportIncident : item.title === 'Community Calendar' ? onCommunityCalendar : item.title === 'Emergency Contacts' ? onEmergencyContacts : item.title === 'Announcements' ? onAnnouncements : undefined} />)}
+            {HOME_FEATURES.map((item, index) => <ServiceCard key={item.title} item={item} style={index === HOME_FEATURES.length - 1 && HOME_FEATURES.length % 2 === 1 ? s.finalFeatureCard : undefined} onPress={item.title === 'Request Documents' ? onRequestDocuments : item.title === 'Report Incident' ? onReportIncident : item.title === 'Community Calendar' ? onCommunityCalendar : item.title === 'Emergency Contacts' ? onEmergencyContacts : item.title === 'Announcements' ? onAnnouncements : undefined} />)}
           </View>
           <View style={s.newsHeader}>
             <View><Text style={s.sectionTitle}>Latest Community News</Text><Text style={s.newsIntro}>Updates and activities in Indang</Text></View>
@@ -148,9 +148,6 @@ export default function HomeScreen({ onLogout, onRequestDocuments, onReportIncid
         />
       </ScrollView>
       <BottomNavigation active={activeTab} onChange={tabChanged} />
-      <Pressable onPress={onLogout} style={s.devReturn} accessibilityRole="button">
-        <Text style={s.devReturnText}>‹ Login preview</Text>
-      </Pressable>
     </View>
   );
 }
@@ -186,6 +183,7 @@ const s = StyleSheet.create({
   sectionTitle: { color: C.navy, fontSize: 19, lineHeight: 24, fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, marginTop: 13 },
   serviceCard: { width: '48.3%', minHeight: 145, backgroundColor: C.white, borderRadius: 8, borderWidth: 1, borderColor: C.border, padding: 16 },
+  finalFeatureCard: { alignSelf: 'center' },
   serviceIconBox: { width: 40, height: 40, borderRadius: 7, backgroundColor: C.mint, alignItems: 'center', justifyContent: 'center', marginBottom: 9 },
   serviceIcon: { color: C.teal, fontSize: 24, fontWeight: '600' },
   serviceTitle: { color: C.navy, fontSize: 16, lineHeight: 19, fontWeight: '700' },
@@ -209,6 +207,4 @@ const s = StyleSheet.create({
   tabIcon: { color: '#64748B', fontSize: 23, lineHeight: 27 },
   tabLabel: { color: '#64748B', fontSize: 12, fontWeight: '500' },
   tabSelected: { color: C.blue, fontWeight: '700' },
-  devReturn: { position: 'absolute', right: 10, bottom: 90, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: C.white, borderWidth: 1, borderColor: C.border, borderRadius: 6, opacity: 0.88 },
-  devReturnText: { color: C.blue, fontSize: 11, fontWeight: '600' },
 });

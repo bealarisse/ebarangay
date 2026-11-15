@@ -1,5 +1,4 @@
-import { Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
-import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
+import { ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 
 const C = {
   background: '#F7F5EC',
@@ -44,24 +43,21 @@ function SectionHeader({ title }) {
   );
 }
 
-export default function AdminDashboardScreen({ onLogout }) {
+export default function AdminDashboardScreen() {
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="light-content" backgroundColor={C.primary} />
       <View style={styles.header}>
         <View style={styles.headerCopy}>
           <Text style={styles.brand}>e-Barangay</Text>
-          <Text style={styles.location}>Indang, Cavite · Admin preview</Text>
+          <Text style={styles.location}>Indang, Cavite · Administration</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={onLogout} style={styles.logoutButton}>
-          <Text style={styles.logoutText}>Log out</Text>
-        </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.previewNotice}>
           <Text style={styles.previewTitle}>Sample admin dashboard</Text>
-          <Text style={styles.previewText}>All figures and lists below are illustrative UI data. They are not real barangay statistics or records. Admin access is not authenticated.</Text>
+          <Text style={styles.previewText}>Dashboard figures and activity are sample data and do not represent official barangay records.</Text>
         </View>
 
         <Text style={styles.greeting}>Dashboard</Text>
@@ -101,8 +97,6 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1 },
   brand: { color: C.white, fontSize: 20, fontWeight: '700' },
   location: { color: '#E1E8E2', fontSize: 12, marginTop: 3 },
-  logoutButton: { ...BUTTON_CONTAINER, minHeight: 42, paddingHorizontal: 12, borderWidth: 1, borderColor: '#9FB5A6' },
-  logoutText: { ...BUTTON_LABEL, color: C.white, fontSize: 13, fontWeight: '700' },
   content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 30 },
   previewNotice: { backgroundColor: C.sage, borderLeftWidth: 4, borderLeftColor: C.gold, padding: 13, marginBottom: 20 },
   previewTitle: { color: C.primary, fontSize: 13, fontWeight: '700' },

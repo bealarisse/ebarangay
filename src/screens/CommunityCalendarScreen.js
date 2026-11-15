@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { BUTTON_CONTAINER } from '../styles/buttonLayout';
+import { EVENT_REMINDER_OPTIONS, INITIAL_COMMUNITY_EVENTS } from '../data/communityEvents';
 
 const C = {
   background: '#F7F5EC',
@@ -20,54 +21,6 @@ const C = {
   sage: '#DCE8DE',
   gold: '#B69A5A',
 };
-
-const SAMPLE_EVENTS = [
-  {
-    id: 'sample-health',
-    date: '2026-11-21',
-    time: '9:00 AM – 12:00 PM',
-    category: 'Health Programs',
-    title: 'Sample community health program',
-    location: 'Sample location in Indang',
-    description: 'Example calendar content for preview purposes. Confirm any real program details with your barangay office.',
-  },
-  {
-    id: 'sample-cleanup',
-    date: '2026-11-28',
-    time: '7:00 AM – 10:00 AM',
-    category: 'Clean-up Drives',
-    title: 'Sample neighborhood clean-up',
-    location: 'Sample meeting point in Indang',
-    description: 'Example calendar content for preview purposes. This is not a confirmed barangay schedule.',
-  },
-  {
-    id: 'sample-meeting',
-    date: '2026-12-05',
-    time: '3:00 PM – 4:00 PM',
-    category: 'Meetings',
-    title: 'Sample community meeting',
-    location: 'Sample venue in Indang',
-    description: 'Example calendar content for preview purposes. Check with barangay staff for official meeting information.',
-  },
-  {
-    id: 'sample-community',
-    date: '2026-12-12',
-    time: '8:00 AM – 11:00 AM',
-    category: 'Community Activities',
-    title: 'Sample community activity',
-    location: 'Sample venue in Indang',
-    description: 'Example calendar content for preview purposes. The activity and its schedule are not confirmed.',
-  },
-  {
-    id: 'sample-notice',
-    date: '2026-12-18',
-    time: 'All day',
-    category: 'Public Announcements',
-    title: 'Sample public announcement',
-    location: 'Indang, Cavite',
-    description: 'Placeholder announcement for the calendar preview. No official notice has been posted.',
-  },
-];
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -88,7 +41,12 @@ function CategoryTag({ category }) {
   );
 }
 
-export default function CommunityCalendarScreen({ onBack }) {
+function reminderLabel(event) {
+  const labels = EVENT_REMINDER_OPTIONS.filter((option) => event.reminderSettings.schedules.includes(option.id)).map((option) => option.label);
+  return `Reminder · ${labels.join(', ')}`;
+}
+
+export default function CommunityCalendarScreen({ onBack, eventData = INITIAL_COMMUNITY_EVENTS, residentRemindersEnabled = false }) {
   const [displayMonth, setDisplayMonth] = useState(() => new Date(2026, 10, 1));
   const [selectedDate, setSelectedDate] = useState(null);
   const [selectedEvent, setSelectedEvent] = useState(null);
@@ -96,15 +54,17 @@ export default function CommunityCalendarScreen({ onBack }) {
   const month = displayMonth.getMonth();
 
   const monthEvents = useMemo(
-    () => SAMPLE_EVENTS.filter((event) => {
+    () => eventData.filter((event) => {
       const [eventYear, eventMonth] = event.date.split('-').map(Number);
-      return eventYear === year && eventMonth === month + 1;
+      return event.status !== 'Cancelled' && eventYear === year && eventMonth === month + 1;
     }),
-    [year, month],
+    [eventData, year, month],
   );
   const eventDates = new Set(monthEvents.map((event) => event.date));
+  const today = new Date();
+  const todayKey = dateKey(today.getFullYear(), today.getMonth(), today.getDate());
   const upcomingEvents = monthEvents
-    .filter((event) => !selectedDate || event.date === selectedDate)
+    .filter((event) => selectedDate ? event.date === selectedDate : event.date >= todayKey)
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const firstWeekday = new Date(year, month, 1).getDay();
@@ -201,6 +161,7 @@ export default function CommunityCalendarScreen({ onBack }) {
               <CategoryTag category={event.category} />
               <Text style={styles.eventTitle}>{event.title}</Text>
               <Text style={styles.eventMeta}>{event.time} · {event.location}</Text>
+              {residentRemindersEnabled && event.reminderSettings?.enabled && event.reminderSettings.schedules.length ? <Text style={styles.eventReminder}>{reminderLabel(event)}</Text> : null}
             </View>
             <Text style={styles.eventChevron}>›</Text>
           </Pressable>
@@ -226,6 +187,7 @@ export default function CommunityCalendarScreen({ onBack }) {
                 <CategoryTag category={selectedEvent.category} />
                 <Text style={styles.detailTitle}>{selectedEvent.title}</Text>
                 <Text style={styles.detailMeta}>{formatDate(selectedEvent.date)} · {selectedEvent.time}</Text>
+                {residentRemindersEnabled && selectedEvent.reminderSettings?.enabled && selectedEvent.reminderSettings.schedules.length ? <Text style={styles.detailReminder}>{reminderLabel(selectedEvent)}</Text> : null}
                 <Text style={styles.detailLabel}>Location</Text>
                 <Text style={styles.detailBody}>{selectedEvent.location}</Text>
                 <Text style={styles.detailLabel}>About this event</Text>
@@ -284,6 +246,7 @@ const styles = StyleSheet.create({
   categoryTagText: { color: C.primary, fontSize: 10, lineHeight: 13, fontWeight: '700' },
   eventTitle: { color: C.text, fontSize: 14, lineHeight: 19, fontWeight: '700', marginTop: 5 },
   eventMeta: { color: C.muted, fontSize: 11, lineHeight: 16, marginTop: 3 },
+  eventReminder: { color: C.primary, fontSize: 10, lineHeight: 14, fontWeight: '600', marginTop: 5 },
   eventChevron: { color: C.primary, fontSize: 26, marginLeft: 6 },
   emptyState: { alignItems: 'center', backgroundColor: C.white, borderWidth: 1, borderColor: C.border, paddingHorizontal: 20, paddingVertical: 28 },
   emptyTitle: { color: C.text, fontSize: 15, fontWeight: '700', textAlign: 'center' },
@@ -297,6 +260,7 @@ const styles = StyleSheet.create({
   detailContent: { paddingTop: 9, paddingBottom: 26 },
   detailTitle: { color: C.text, fontSize: 21, lineHeight: 27, fontWeight: '700', marginTop: 10 },
   detailMeta: { color: C.muted, fontSize: 13, lineHeight: 19, marginTop: 8 },
+  detailReminder: { color: C.primary, fontSize: 12, lineHeight: 17, fontWeight: '600', marginTop: 8 },
   detailLabel: { color: C.text, fontSize: 13, fontWeight: '700', marginTop: 21, marginBottom: 4 },
   detailBody: { color: C.muted, fontSize: 14, lineHeight: 21 },
   detailSampleNotice: { backgroundColor: C.sage, padding: 12, marginTop: 20 },
