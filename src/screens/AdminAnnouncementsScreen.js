@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
-import { Alert, Image, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alert, Image, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
+import { createAdminAnnouncement, deleteAdminAnnouncement, listAdminAnnouncements, setAdminAnnouncementStatus, updateAdminAnnouncement } from '../services/authApi';
 
 const C = {
   background: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35',
@@ -12,14 +13,9 @@ const CATEGORIES = [
   'Emergency Alerts', 'Class Suspensions', 'Health Advisories',
   'Community Activities', 'Clean-up Drives', 'General Announcements',
 ];
+const EVENT_CATEGORIES = ['Health Programs', 'Clean-up Drives', 'Meetings', 'Community Activities', 'Public Announcements'];
 
-const INITIAL_ANNOUNCEMENTS = [
-  { id: 'announcement-01', title: 'Community Clean-Up Drive', description: 'Residents are encouraged to participate in the scheduled community clean-up activity. Please coordinate with the barangay office for additional information.', category: 'Community Activities', date: 'November 15, 2026', status: 'Published', emergency: false },
-  { id: 'announcement-02', title: 'Free Blood Pressure Screening', description: 'Free blood pressure screening will be available at the barangay health center. Please bring your health record booklet.', category: 'Health Advisories', date: 'November 20, 2026', status: 'Draft', emergency: false },
-  { id: 'announcement-03', title: 'Barangay Assembly Schedule', description: 'The quarterly barangay assembly will discuss community programs, public services, and upcoming activities. All residents are welcome.', category: 'General Announcements', date: 'November 10, 2026', status: 'Archived', emergency: false },
-];
-
-const EMPTY_FORM = { title: '', description: '', category: '', date: '', imageUri: '', emergency: false };
+const EMPTY_FORM = { title: '', description: '', category: '', date: '', imageUri: '', emergency: false, calendarEvent: false, eventDate: '', eventTime: '', eventLocation: '', eventCategory: '' };
 
 function ActionButton({ label, onPress, secondary = false, danger = false, disabled = false }) {
   return (
@@ -44,23 +40,52 @@ function AnnouncementPreview({ item }) {
     <View style={[styles.previewCard, emergency && styles.emergencyPreview]}>
       {item.imageUri ? <Image source={{ uri: item.imageUri }} style={styles.previewImage} resizeMode="cover" /> : null}
       <View style={styles.previewCardBody}>
-        <Text style={[styles.categoryLabel, emergency && styles.emergencyText]}>{item.category || 'Category'}</Text>
-        <Text style={styles.previewTitle}>{item.title || 'Announcement title'}</Text>
-        <Text style={styles.previewDate}>{item.date || 'Date'}</Text>
-        <Text style={styles.previewDescription}>{item.description || 'Announcement description will appear here.'}</Text>
+        <Text style={[styles.categoryLabel, emergency && styles.emergencyText]}>{item.category || ''}</Text>
+        <Text style={styles.previewTitle}>{item.title || ''}</Text>
+        <Text style={styles.previewDate}>{item.date || ''}</Text>
+        <Text style={styles.previewDescription}>{item.description || ''}</Text>
       </View>
     </View>
   );
 }
 
-export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
-  const [items, setItems] = useState(INITIAL_ANNOUNCEMENTS);
+export default function AdminAnnouncementsScreen({ onBack, embedded = false, token }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [filter, setFilter] = useState('All');
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [errors, setErrors] = useState({});
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      if (!token) throw new Error('Sign in again to manage announcements.');
+      const result = await listAdminAnnouncements(token);
+      setItems(Array.isArray(result.announcements) ? result.announcements : []);
+    } catch (error) {
+      setLoadError(error.message || 'Unable to load announcements.');
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+  useEffect(() => {
+    let active = true;
+    if (!token) {
+      Promise.resolve().then(() => { if (active) { setLoadError('Sign in again to manage announcements.'); setLoading(false); } });
+      return () => { active = false; };
+    }
+    listAdminAnnouncements(token).then((result) => {
+      if (active) setItems(Array.isArray(result.announcements) ? result.announcements : []);
+    }).catch((error) => {
+      if (active) setLoadError(error.message || 'Unable to load announcements.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [token]);
 
   const visibleItems = useMemo(() => filter === 'All' ? items : items.filter((item) => item.status === filter), [items, filter]);
   const updateForm = (key, value) => setForm((current) => ({ ...current, [key]: value }));
@@ -74,7 +99,7 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
 
   const openEdit = (item) => {
     setEditingId(item.id);
-    setForm({ title: item.title, description: item.description, category: item.category, date: item.date, imageUri: item.imageUri || '', emergency: Boolean(item.emergency) });
+    setForm({ ...EMPTY_FORM, title: item.title, description: item.description, category: item.category, date: item.date, imageUri: item.imageUri || '', emergency: Boolean(item.emergency), calendarEvent: Boolean(item.calendarEvent), eventDate: item.eventDate || '', eventTime: item.eventTime || '', eventLocation: item.eventLocation || '', eventCategory: item.eventCategory || '' });
     setErrors({});
     setFormOpen(true);
   };
@@ -85,18 +110,27 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
     if (!form.description.trim()) next.description = 'Enter the announcement details.';
     if (!form.category) next.category = 'Select a category.';
     if (!form.date.trim()) next.date = 'Enter the announcement date.';
+    if (form.calendarEvent) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(form.eventDate.trim())) next.eventDate = 'Enter the event date as YYYY-MM-DD.';
+      else {
+        const [year, month, day] = form.eventDate.trim().split('-').map(Number);
+        const parsed = new Date(year, month - 1, day);
+        if (parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) next.eventDate = 'Enter a valid calendar date.';
+      }
+      if (!/^\d{1,2}:\d{2}\s*[AP]M$/i.test(form.eventTime.trim())) next.eventTime = 'Enter the event time, such as 6:00 PM.';
+      if (!form.eventLocation.trim()) next.eventLocation = 'Enter the event location.';
+      if (!form.eventCategory) next.eventCategory = 'Select the event category.';
+      if (form.description.trim().length > 1200) next.description = 'Event descriptions must be 1,200 characters or fewer.';
+    }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
-  const save = (status) => {
+  const save = async (status) => {
     if (!validate()) return;
-    const next = { ...form, title: form.title.trim(), description: form.description.trim(), date: form.date.trim(), status };
-    if (editingId) {
-      setItems((current) => current.map((item) => item.id === editingId ? { ...item, ...next } : item));
-    } else {
-      setItems((current) => [{ id: `local-${Date.now()}`, ...next }, ...current]);
-    }
+    const next = { ...form, title: form.title.trim(), description: form.description.trim(), date: form.date.trim(), eventDate: form.eventDate.trim(), eventTime: form.eventTime.trim().replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' '), eventLocation: form.eventLocation.trim(), status };
+    try { if(editingId) await updateAdminAnnouncement(token,editingId,next); else await createAdminAnnouncement(token,next); await load(); }
+    catch(error){Alert.alert('Unable to save announcement',error.message||'Please try again.');return;}
     setFormOpen(false);
     setPreviewOpen(false);
     setEditingId(null);
@@ -104,14 +138,10 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
     setErrors({});
   };
 
-  const changeStatus = (id, status) => setItems((current) => current.map((item) => item.id === id ? { ...item, status } : item));
-  const archiveItem = (item) => setItems((current) => current.map((entry) => entry.id === item.id
-    ? { ...entry, previousStatus: entry.status === 'Archived' ? entry.previousStatus : entry.status, status: 'Archived' }
-    : entry));
-  const restoreItem = (item) => setItems((current) => current.map((entry) => entry.id === item.id
-    ? { ...entry, status: entry.previousStatus || 'Draft', previousStatus: undefined }
-    : entry));
-  const removeItem = (id) => setItems((current) => current.filter((item) => item.id !== id));
+  const changeStatus = async (id, status) => { try { await setAdminAnnouncementStatus(token,id,status);await load(); } catch(error){Alert.alert('Unable to update announcement',error.message||'Please try again.');} };
+  const archiveItem = (item) => changeStatus(item.id,'Archived');
+  const restoreItem = (item) => changeStatus(item.id,item.previousStatus||'Draft');
+  const removeItem = async (id) => { try { await deleteAdminAnnouncement(token,id);await load(); } catch(error){Alert.alert('Unable to delete announcement',error.message||'Please try again.');} };
 
   const confirmDelete = (item) => Alert.alert(
     'Delete announcement?',
@@ -124,9 +154,9 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="light-content" backgroundColor={C.primary} />
-      {embedded ? <View style={styles.embeddedHeader}><Text style={styles.headerTitle}>Announcements</Text><Text style={styles.headerSubtitle}>Indang, Cavite</Text></View> : <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to admin dashboard" onPress={onBack} style={styles.backButton}><Text style={styles.backArrow}>‹</Text></Pressable>
-        <View style={styles.headerCopy}><Text style={styles.headerTitle}>Announcement management</Text><Text style={styles.headerSubtitle}>Indang, Cavite</Text></View>
+      {embedded ? <View style={[styles.embeddedHeader,styles.embeddedHeaderRow]}><View><Text style={styles.headerTitle}>Announcements</Text><Text style={styles.headerSubtitle}>Indang, Cavite</Text></View><ActionButton label={loading?'Loading':'Refresh'} secondary onPress={load} /></View> : <View style={styles.header}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back to admin dashboard" onPress={onBack} style={styles.backButton}><Text style={styles.backArrow}>‹</Text></Pressable>
+        <View style={styles.headerCopy}><Text style={styles.headerTitle}>Announcement management</Text><Text style={styles.headerSubtitle}>Indang, Cavite</Text></View><ActionButton label={loading?'Loading':'Refresh'} secondary onPress={load} />
       </View>}
 
       <View style={styles.toolbar}>
@@ -143,13 +173,14 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
       </ScrollView>
 
       <ScrollView style={styles.listScroll} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        {visibleItems.length ? visibleItems.map((item) => (
+        {loading ? <Text style={styles.emptyText}>Loading announcements…</Text> : loadError ? <View style={styles.emptyState}><Text style={styles.emptyTitle}>Unable to load announcements</Text><Text style={styles.emptyText}>{loadError}</Text><ActionButton label="Retry" onPress={load} /></View> : visibleItems.length ? visibleItems.map((item) => (
           <View key={item.id} style={styles.itemCard}>
             <View style={styles.itemTop}><Text numberOfLines={2} style={[styles.itemCategory, (item.emergency || item.category === 'Emergency Alerts') && styles.emergencyText]}>{item.category}</Text><StatusBadge status={item.status} /></View>
             <Text style={styles.itemTitle}>{item.title}</Text>
             <Text style={styles.itemDate}>{item.date}</Text>
               <Text numberOfLines={4} style={styles.itemDescription}>{item.description}</Text>
             {(item.emergency || item.category === 'Emergency Alerts') ? <Text style={styles.emergencyFlag}>Emergency alert</Text> : null}
+            {item.calendarEvent ? <Text style={styles.calendarEventBadge}>Also listed in Community Calendar</Text> : null}
             <View style={styles.itemActions}>
               <ActionButton label="Edit" secondary onPress={() => openEdit(item)} />
               {item.status === 'Published' ? <ActionButton label="Unpublish" secondary onPress={() => changeStatus(item.id, 'Draft')} /> : <ActionButton label="Publish" onPress={() => changeStatus(item.id, 'Published')} />}
@@ -181,8 +212,32 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
             {renderFieldError('category')}
 
             <Text style={styles.label}>Date *</Text>
-            <TextInput accessibilityLabel="Announcement date" value={form.date} onChangeText={(value) => updateForm('date', value)} placeholder="November 20, 2026" placeholderTextColor="#778078" style={styles.input} />
+            <TextInput accessibilityLabel="Announcement date" value={form.date} onChangeText={(value) => updateForm('date', value)} placeholder="Enter announcement date" placeholderTextColor="#778078" style={styles.input} />
             {renderFieldError('date')}
+
+            <View style={styles.calendarEventToggle}>
+              <View style={styles.calendarEventCopy}>
+                <Text style={styles.checkboxTitle}>Show in Community Calendar</Text>
+                <Text style={styles.checkboxHint}>Turn this on for an event. Drafts stay hidden from residents until published.</Text>
+              </View>
+              <Switch accessibilityLabel="Show announcement in Community Calendar" value={form.calendarEvent} onValueChange={(calendarEvent) => updateForm('calendarEvent', calendarEvent)} trackColor={{ false: '#C9D0C9', true: '#A8C1AE' }} thumbColor={form.calendarEvent ? C.primary : '#F7F8F6'} />
+            </View>
+            {form.calendarEvent ? <>
+              <Text style={styles.label}>Event date * (YYYY-MM-DD)</Text>
+              <TextInput accessibilityLabel="Event date" value={form.eventDate} onChangeText={(value) => updateForm('eventDate', value)} placeholder="2027-06-20" placeholderTextColor="#778078" style={styles.input} autoCapitalize="none" />
+              {renderFieldError('eventDate')}
+              <Text style={styles.label}>Event time *</Text>
+              <TextInput accessibilityLabel="Event time" value={form.eventTime} onChangeText={(value) => updateForm('eventTime', value)} placeholder="6:00 PM" placeholderTextColor="#778078" style={styles.input} autoCapitalize="characters" />
+              {renderFieldError('eventTime')}
+              <Text style={styles.label}>Event location *</Text>
+              <TextInput accessibilityLabel="Event location" value={form.eventLocation} onChangeText={(value) => updateForm('eventLocation', value)} placeholder="Enter event location" placeholderTextColor="#778078" style={styles.input} maxLength={200} />
+              {renderFieldError('eventLocation')}
+              <Text style={styles.label}>Event category *</Text>
+              <View style={styles.categoryGrid}>
+                {EVENT_CATEGORIES.map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: form.eventCategory === category }} onPress={() => updateForm('eventCategory', category)} style={[styles.categoryOption, form.eventCategory === category && styles.categoryOptionSelected]}><Text style={[styles.categoryOptionText, form.eventCategory === category && styles.categoryOptionTextSelected]}>{category}</Text></Pressable>)}
+              </View>
+              {renderFieldError('eventCategory')}
+            </> : null}
 
             <Text style={styles.label}>Image URL (optional)</Text>
             <TextInput accessibilityLabel="Image URL (optional)" value={form.imageUri} onChangeText={(value) => updateForm('imageUri', value)} placeholder="Enter image URL" placeholderTextColor="#778078" style={styles.input} autoCapitalize="none" />
@@ -193,7 +248,7 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
             </Pressable>
 
             <Text style={styles.sectionTitle}>Resident preview</Text>
-            <AnnouncementPreview item={{ ...form, category: form.category || 'Category' }} />
+            <AnnouncementPreview item={{ ...form, category: form.category || '' }} />
 
             <View style={styles.formActions}>
               <ActionButton label="Preview full" secondary onPress={() => { if (validate()) setPreviewOpen(true); }} />
@@ -208,7 +263,7 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false }) {
         <View style={styles.modalScreen}>
           <View style={styles.modalHeader}><Pressable accessibilityRole="button" onPress={() => setPreviewOpen(false)} style={styles.modalClose}><Text style={styles.modalCloseText}>Back to edit</Text></Pressable><Text style={styles.modalTitle}>Announcement preview</Text><View style={styles.modalHeaderSpacer} /></View>
           <ScrollView contentContainerStyle={styles.previewScreenContent}>
-            <AnnouncementPreview item={{ ...form, category: form.category || 'Category' }} />
+            <AnnouncementPreview item={{ ...form, category: form.category || '' }} />
             <View style={styles.formActions}><ActionButton label="Edit" secondary onPress={() => setPreviewOpen(false)} /><ActionButton label="Save draft" secondary onPress={() => save('Draft')} /><ActionButton label="Publish" onPress={() => save('Published')} /></View>
           </ScrollView>
         </View>
@@ -221,6 +276,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
   header: { minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, backgroundColor: C.primary },
   embeddedHeader: { minHeight: 64, justifyContent: 'center', paddingHorizontal: 18, backgroundColor: C.primary },
+  embeddedHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   backButton: { ...BUTTON_CONTAINER, width: 42, height: 46, marginRight: 7 },
   backArrow: { color: C.white, fontSize: 32, lineHeight: 36 },
   headerCopy: { flex: 1 },
@@ -246,6 +302,7 @@ const styles = StyleSheet.create({
   itemDescription: { color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 8 },
   emergencyText: { color: C.emergency },
   emergencyFlag: { color: C.emergency, fontSize: 10, fontWeight: '700', marginTop: 8 },
+  calendarEventBadge: { color: C.primary, fontSize: 10, fontWeight: '700', marginTop: 8 },
   itemActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 11 },
   actionButton: { ...BUTTON_CONTAINER, height: 32, minHeight: 32, backgroundColor: C.primary, borderWidth: 1, borderColor: C.primary, paddingHorizontal: 9 },
   actionButtonText: { ...BUTTON_LABEL, color: C.white, fontSize: 11, fontWeight: '700' },
@@ -280,6 +337,8 @@ const styles = StyleSheet.create({
   checkboxCopy: { flex: 1 },
   checkboxTitle: { color: C.text, fontSize: 12, fontWeight: '700' },
   checkboxHint: { color: C.muted, fontSize: 10, lineHeight: 15, marginTop: 3 },
+  calendarEventToggle: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: C.white, borderWidth: 1, borderColor: C.border, padding: 11, marginTop: 18 },
+  calendarEventCopy: { flex: 1 },
   previewCard: { backgroundColor: C.white, borderWidth: 1, borderColor: C.border, marginTop: 9 },
   emergencyPreview: { borderColor: '#D7A8A0' },
   emergencyBanner: { backgroundColor: C.emergency, paddingHorizontal: 11, paddingVertical: 7 },

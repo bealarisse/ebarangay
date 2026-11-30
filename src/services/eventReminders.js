@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
 import { EVENT_REMINDER_OPTIONS, EVENT_TIME_ZONE } from '../data/communityEvents';
 
 const EVENT_REMINDER_CHANNEL = 'event-reminders';
@@ -20,13 +21,13 @@ export async function requestEventReminderPermission() {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(EVENT_REMINDER_CHANNEL, {
       name: 'Event reminders',
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: AndroidImportance.DEFAULT,
     });
   }
   const current = await Notifications.getPermissionsAsync();
-  if (current.granted || current.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL) return true;
+  if (current.granted || current.ios?.status === IosAuthorizationStatus.PROVISIONAL) return true;
   const requested = await Notifications.requestPermissionsAsync();
-  return requested.granted || requested.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+  return requested.granted || requested.ios?.status === IosAuthorizationStatus.PROVISIONAL;
 }
 
 function wallClockToDate(dateString, timeString, timeZone) {
@@ -68,11 +69,11 @@ async function syncScheduledEventRemindersNow(events, residentEnabled) {
   if (!residentEnabled) return;
 
   const permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted && permission.ios?.status !== Notifications.IosAuthorizationStatus.PROVISIONAL) return;
+  if (!permission.granted && permission.ios?.status !== IosAuthorizationStatus.PROVISIONAL) return;
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(EVENT_REMINDER_CHANNEL, {
       name: 'Event reminders',
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: AndroidImportance.DEFAULT,
     });
   }
   const now = Date.now();
@@ -115,11 +116,11 @@ export function syncScheduledEventReminders(events, residentEnabled) {
 export async function sendLocalEventChangeNotification(event, change) {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
   const permission = await Notifications.getPermissionsAsync();
-  if (!permission.granted && permission.ios?.status !== Notifications.IosAuthorizationStatus.PROVISIONAL) return;
+  if (!permission.granted && permission.ios?.status !== IosAuthorizationStatus.PROVISIONAL) return;
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(EVENT_REMINDER_CHANNEL, {
       name: 'Event reminders',
-      importance: Notifications.AndroidImportance.DEFAULT,
+      importance: AndroidImportance.DEFAULT,
     });
   }
   const isCancelled = change === 'cancelled';

@@ -1,6 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
-import { Modal, PanResponder, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { BUTTON_CONTAINER } from '../styles/buttonLayout';
+import { listAnnouncements } from '../services/authApi';
+import { BottomNavigation } from './HomeScreen';
 
 const C = {
   background: '#F7F5EC',
@@ -25,74 +27,14 @@ const CATEGORIES = [
   'General Announcements',
 ];
 
-const SAMPLE_ANNOUNCEMENTS = [
-  {
-    id: 'sample-alert-01',
-    category: 'Emergency Alerts',
-    title: 'Sample emergency alert',
-    date: 'November 16, 2026',
-    status: 'Sample / Preview',
-    summary: 'Placeholder alert to demonstrate urgent notice styling.',
-    details: 'This is sample UI content only. It does not describe an active emergency. Check official barangay and municipal channels for current safety instructions.',
-    instructions: 'Call 911 for urgent emergencies. This sample is not an active emergency notice.',
-    attachments: [],
-  },
-  {
-    id: 'sample-school-01',
-    category: 'Class Suspensions',
-    title: 'Sample class suspension notice',
-    date: 'November 17, 2026',
-    status: 'Sample / Preview',
-    summary: 'Example notice showing where school advisories may appear.',
-    details: 'This sample does not announce an actual class suspension. Follow official school and government announcements for verified guidance.',
-  },
-  {
-    id: 'sample-health-01',
-    category: 'Health Advisories',
-    title: 'Sample community health advisory',
-    date: 'November 18, 2026',
-    status: 'Sample / Preview',
-    summary: 'Example health information card for the announcements list.',
-    details: 'This is placeholder content and is not medical advice or an official health advisory. Confirm current information with the appropriate health office.',
-  },
-  {
-    id: 'sample-community-01',
-    category: 'Community Activities',
-    title: 'Sample community activity',
-    date: 'November 21, 2026',
-    status: 'Sample / Preview',
-    summary: 'Example listing for a community activity.',
-    details: 'This sample activity and date are not confirmed. No event has been scheduled through this preview.',
-  },
-  {
-    id: 'sample-cleanup-01',
-    category: 'Clean-up Drives',
-    title: 'Sample neighborhood clean-up drive',
-    date: 'November 28, 2026',
-    status: 'Sample / Preview',
-    summary: 'Example card showing how clean-up drive information could appear.',
-    details: 'This is a sample notice only. Confirm any real clean-up activity with barangay officials before making plans.',
-  },
-  {
-    id: 'sample-general-01',
-    category: 'General Announcements',
-    title: 'Sample general announcement',
-    date: 'December 1, 2026',
-    status: 'Sample / Preview',
-    summary: 'Placeholder for general public information.',
-    details: 'Sample content only. This is not an official barangay announcement.',
-  },
-];
-
 function statusStyle(status) {
-  if (status === 'Active') return styles.statusActive;
-  if (status === 'Upcoming') return styles.statusUpcoming;
-  if (status === 'Expired') return styles.statusExpired;
+  if (status === 'Published') return styles.statusActive;
+  if (status === 'Archived') return styles.statusExpired;
   return styles.statusPreview;
 }
 
 function StatusBadge({ status }) {
-  return <Text style={[styles.statusBadge, statusStyle(status)]}>{status || 'Sample / Preview'}</Text>;
+  return status ? <Text style={[styles.statusBadge, statusStyle(status)]}>{status}</Text> : null;
 }
 
 function AnnouncementCard({ item, onPress }) {
@@ -105,7 +47,7 @@ function AnnouncementCard({ item, onPress }) {
     >
       {emergency ? (
         <View style={styles.emergencyBanner}>
-          <Text style={styles.emergencyBannerText}>SAMPLE EMERGENCY ALERT</Text>
+          <Text style={styles.emergencyBannerText}>EMERGENCY ALERT</Text>
         </View>
       ) : null}
       <View style={styles.cardContent}>
@@ -122,20 +64,67 @@ function AnnouncementCard({ item, onPress }) {
   );
 }
 
-export default function AnnouncementsScreen({ onBack }) {
+export default function AnnouncementsScreen({ onBack, announcementData, announcementDataLoading, announcementDataError = '', onRetryAnnouncements, onNavigate, requestNotificationCount = 0 }) {
   const [activeCategory, setActiveCategory] = useState('All');
   const [selectedAnnouncement, setSelectedAnnouncement] = useState(null);
+  const [fetchedAnnouncements, setFetchedAnnouncements] = useState(null);
+  const [loading, setLoading] = useState(!Array.isArray(announcementData));
+  const [loadError, setLoadError] = useState('');
+  const swipeStart = useRef(null);
+  const swipeDistance = useRef({ x: 0, y: 0 });
+  const refreshAnnouncements = async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const result = await listAnnouncements();
+      const next = Array.isArray(result.announcements) ? result.announcements : [];
+      setFetchedAnnouncements(next);
+    } catch (error) {
+      setLoadError(error.message || 'Unable to load announcements.');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    if (Array.isArray(announcementData)) return undefined;
+    let active = true;
+    listAnnouncements().then((result) => {
+      if (active) setFetchedAnnouncements(Array.isArray(result.announcements) ? result.announcements : []);
+    }).catch((error) => {
+      if (active) setLoadError(error.message || 'Unable to load announcements.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [announcementData]);
+  const allAnnouncements = useMemo(() => fetchedAnnouncements || (Array.isArray(announcementData) ? announcementData : []), [announcementData, fetchedAnnouncements]);
+  const displayLoading = typeof announcementDataLoading === 'boolean' ? announcementDataLoading : loading;
+  const displayError = announcementDataError || loadError;
+  const handleRefresh = onRetryAnnouncements || refreshAnnouncements;
   const announcements = useMemo(
     () => activeCategory === 'All'
-      ? SAMPLE_ANNOUNCEMENTS
-      : SAMPLE_ANNOUNCEMENTS.filter((item) => item.category === activeCategory),
-    [activeCategory],
+      ? allAnnouncements
+      : allAnnouncements.filter((item) => item.category === activeCategory),
+    [activeCategory, allAnnouncements],
   );
   const closeDetails = () => setSelectedAnnouncement(null);
-  const sheetPanResponder = useRef(PanResponder.create({
-    onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 4 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
-    onPanResponderRelease: (_event, gesture) => { if (gesture.dy > 70) closeDetails(); },
-  })).current;
+  const touchPoint = (event) => {
+    const touch = event.nativeEvent?.touches?.[0] || event.nativeEvent?.changedTouches?.[0] || event.nativeEvent;
+    return { x: touch?.pageX || 0, y: touch?.pageY || 0 };
+  };
+  const startSheetSwipe = (event) => {
+    swipeStart.current = touchPoint(event);
+    swipeDistance.current = { x: 0, y: 0 };
+  };
+  const moveSheetSwipe = (event) => {
+    if (!swipeStart.current) return;
+    const point = touchPoint(event);
+    swipeDistance.current = { x: point.x - swipeStart.current.x, y: point.y - swipeStart.current.y };
+  };
+  const finishSheetSwipe = () => {
+    const { x, y } = swipeDistance.current;
+    if (y > 80 && y > Math.abs(x) * 1.2) closeDetails();
+    swipeStart.current = null;
+    swipeDistance.current = { x: 0, y: 0 };
+  };
 
   return (
     <View style={styles.screen}>
@@ -148,11 +137,7 @@ export default function AnnouncementsScreen({ onBack }) {
           <Text style={styles.headerTitle}>Announcements</Text>
           <Text style={styles.headerSubtitle}>Indang, Cavite</Text>
         </View>
-      </View>
-
-      <View style={styles.sampleNotice}>
-        <Text style={styles.sampleNoticeTitle}>Sample content only</Text>
-        <Text style={styles.sampleNoticeText}>These notices are examples for the app preview, not official or current announcements.</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Refresh announcements" disabled={displayLoading} onPress={handleRefresh} style={styles.refreshButton}><Text style={styles.refreshText}>{displayLoading ? 'Loading' : 'Refresh'}</Text></Pressable>
       </View>
 
       <ScrollView horizontal style={styles.filterScroll} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterList}>
@@ -173,9 +158,10 @@ export default function AnnouncementsScreen({ onBack }) {
       </ScrollView>
 
       <ScrollView style={styles.mainScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-        {announcements.length ? announcements.map((item) => (
+        {displayError && announcements.length ? <View style={styles.emptyState}><Text style={styles.emptyTitle}>Announcements may be out of date</Text><Text style={styles.emptyText}>{displayError}</Text><Pressable accessibilityRole="button" onPress={handleRefresh} style={styles.retryButton}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
+        {displayLoading && !announcements.length ? <View style={styles.emptyState}><Text style={styles.emptyTitle}>Loading announcements</Text></View> : displayError && !announcements.length ? <View style={styles.emptyState}><Text style={styles.emptyTitle}>Unable to load announcements</Text><Text style={styles.emptyText}>{displayError}</Text><Pressable accessibilityRole="button" onPress={handleRefresh} style={styles.retryButton}><Text style={styles.retryText}>Retry</Text></Pressable></View> : announcements.length ? announcements.map((item) => (
           <AnnouncementCard key={item.id} item={item} onPress={setSelectedAnnouncement} />
-        )) : (
+        )) : displayLoading ? null : displayError ? <View style={styles.emptyState}><Text style={styles.emptyTitle}>Unable to load announcements</Text><Text style={styles.emptyText}>{displayError}</Text><Pressable accessibilityRole="button" onPress={handleRefresh} style={styles.retryButton}><Text style={styles.retryText}>Retry</Text></Pressable></View> : (
           <View style={styles.emptyState}>
             <Text style={styles.emptyTitle}>No announcements available</Text>
             <Text style={styles.emptyText}>There are currently no announcements under this category.</Text>
@@ -186,7 +172,13 @@ export default function AnnouncementsScreen({ onBack }) {
       <Modal visible={Boolean(selectedAnnouncement)} transparent animationType="slide" statusBarTranslucent onRequestClose={closeDetails}>
         <View style={styles.modalBackdrop}>
           <View style={styles.detailSheet}>
-            <View style={styles.sheetTop} {...sheetPanResponder.panHandlers}>
+            <View
+              style={styles.sheetTop}
+              onTouchStart={startSheetSwipe}
+              onTouchMove={moveSheetSwipe}
+              onTouchEnd={finishSheetSwipe}
+              onTouchCancel={() => { swipeStart.current = null; swipeDistance.current = { x: 0, y: 0 }; }}
+            >
               <View style={styles.sheetHandle} />
               <Pressable accessibilityRole="button" accessibilityLabel="Close announcement details" onPress={closeDetails} style={styles.closeButton}>
                 <Text style={styles.closeText}>{'\u00D7'}</Text>
@@ -195,7 +187,7 @@ export default function AnnouncementsScreen({ onBack }) {
             {selectedAnnouncement ? (
               <ScrollView style={styles.detailScroll} contentContainerStyle={styles.detailContent} showsVerticalScrollIndicator>
                 {selectedAnnouncement.category === 'Emergency Alerts' ? (
-                  <View style={styles.emergencyDetailBanner}><Text style={styles.emergencyBannerText}>SAMPLE EMERGENCY ALERT</Text></View>
+                  <View style={styles.emergencyDetailBanner}><Text style={styles.emergencyBannerText}>EMERGENCY ALERT</Text></View>
                 ) : null}
                 <View style={styles.detailStatusRow}><Text style={[styles.categoryLabel, selectedAnnouncement.category === 'Emergency Alerts' && styles.emergencyText]}>{selectedAnnouncement.category}</Text><StatusBadge status={selectedAnnouncement.status} /></View>
                 <Text style={styles.detailTitle}>{selectedAnnouncement.title}</Text>
@@ -203,14 +195,12 @@ export default function AnnouncementsScreen({ onBack }) {
                 <Text style={styles.detailBody}>{selectedAnnouncement.details}</Text>
                 {selectedAnnouncement.instructions ? <View style={styles.instructionsBlock}><Text style={styles.detailSectionTitle}>Instructions</Text><Text style={styles.detailSectionText}>{selectedAnnouncement.instructions}</Text></View> : null}
                 {selectedAnnouncement.attachments?.length ? <View style={styles.attachmentsBlock}><Text style={styles.detailSectionTitle}>Attachments</Text>{selectedAnnouncement.attachments.map((attachment, index) => { const label = typeof attachment === 'string' ? attachment : attachment.name || attachment.label || attachment.title || 'Attachment'; return <Text key={`${label}-${index}`} style={styles.detailSectionText}>{label}</Text>; })}</View> : null}
-                <View style={styles.detailSampleNotice}>
-                  <Text style={styles.detailSampleText}>Sample announcement for preview purposes.</Text>
-                </View>
               </ScrollView>
             ) : null}
           </View>
         </View>
       </Modal>
+      {onNavigate ? <BottomNavigation active="News" onChange={onNavigate} notificationCount={requestNotificationCount} /> : null}
     </View>
   );
 }
@@ -223,9 +213,8 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1 },
   headerTitle: { color: C.primary, fontSize: 20, fontWeight: '700' },
   headerSubtitle: { color: C.muted, fontSize: 13, marginTop: 2 },
-  sampleNotice: { backgroundColor: C.sage, borderLeftWidth: 4, borderLeftColor: C.gold, paddingHorizontal: 14, paddingVertical: 11, marginHorizontal: 16, marginTop: 14 },
-  sampleNoticeTitle: { color: C.primary, fontSize: 13, fontWeight: '700' },
-  sampleNoticeText: { color: C.text, fontSize: 12, lineHeight: 17, marginTop: 3 },
+  refreshButton: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 18, backgroundColor: C.sage },
+  refreshText: { color: C.primary, fontSize: 12, fontWeight: '700' },
   filterScroll: { height: 52, flexGrow: 0, flexShrink: 0 },
   filterList: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 9, gap: 7 },
   filterChip: { ...BUTTON_CONTAINER, flexShrink: 0, height: 34, minHeight: 34, borderRadius: 17, borderWidth: 1, borderColor: C.border, backgroundColor: C.white, paddingHorizontal: 12 },
@@ -243,8 +232,7 @@ const styles = StyleSheet.create({
   categoryLabel: { color: C.primary, fontSize: 11, fontWeight: '700', flex: 1, flexShrink: 1 },
   statusBadge: { overflow: 'hidden', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, fontSize: 10, lineHeight: 13, fontWeight: '700', flexShrink: 0 },
   statusActive: { color: C.emergency, backgroundColor: C.emergencyBackground },
-  statusUpcoming: { color: '#775C16', backgroundColor: '#F5EBCB' },
-  statusExpired: { color: '#5E6761', backgroundColor: '#E9ECE8' },
+  statusExpired: { color: C.muted, backgroundColor: '#E9ECE8' },
   statusPreview: { color: C.muted, backgroundColor: C.sage },
   emergencyText: { color: C.emergency },
   date: { color: C.muted, fontSize: 11, marginTop: 5 },
@@ -254,6 +242,8 @@ const styles = StyleSheet.create({
   emptyState: { alignItems: 'center', backgroundColor: C.white, borderWidth: 1, borderColor: C.border, paddingHorizontal: 20, paddingVertical: 28, marginTop: 8 },
   emptyTitle: { color: C.text, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   emptyText: { color: C.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 5 },
+  retryButton: { paddingHorizontal: 18, paddingVertical: 10, backgroundColor: C.primary, marginTop: 14 },
+  retryText: { color: C.white, fontSize: 12, fontWeight: '700' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(20, 35, 27, 0.45)', justifyContent: 'flex-end' },
   detailSheet: { width: '100%', height: '84%', maxHeight: '92%', flexShrink: 1, backgroundColor: C.white, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingHorizontal: 20, paddingTop: 8, paddingBottom: Platform.OS === 'android' ? 24 : 8, overflow: 'hidden' },
   sheetTop: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
@@ -270,6 +260,4 @@ const styles = StyleSheet.create({
   attachmentsBlock: { marginTop: 18 },
   detailSectionTitle: { color: C.text, fontSize: 14, fontWeight: '700' },
   detailSectionText: { color: C.muted, fontSize: 13, lineHeight: 19, marginTop: 5 },
-  detailSampleNotice: { backgroundColor: C.sage, padding: 12, marginTop: 20 },
-  detailSampleText: { color: C.primary, fontSize: 12, lineHeight: 18, fontWeight: '600' },
 });

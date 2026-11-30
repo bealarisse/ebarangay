@@ -1,0 +1,49 @@
+Starting project at C:\Users\Bea\e-barangay
+
+Expo Metro config:
+- Version: 58.0.22
+- Extensions: ts, tsx, mjs, js, jsx, json, cjs, scss, sass, css
+- React Native: C:\Users\Bea\e-barangay\node_modules\react-native
+- Watch Folders: 
+- Node Module Paths: 
+- Sass: null
+- Reanimated: null
+- Worklets: null
+- Babel Runtime: 7.29.13
+
+Starting Metro Bundler
+
+Waiting on http://localhost:8082
+
+Logs for your project will appear below.
+| (node:19312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:19312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:19312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:19312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:19312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:19312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:19312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+| (node:19312) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+| (Use `node --trace-warnings ...` to show where the warning was created)
+Android Bundled 7895ms index.js (860 modules)
+Android Bundled 898ms index.js (862 modules)
+Android Bundled 1295ms index.js (1 module)
+Android Bundled 100ms index.js (1 module)
+Android Bundled 91ms index.js (1 module)
+ WARN  DateTimePicker: `onChange` is deprecated. Use `onValueChange`, `onDismiss`, and `onNeutralButtonPress` instead.
+ INFO  [registration-image] selection-start {"kind":"id","source":"library","startedAt":"2026-11-22T12:47:30.274Z","activeSelections":1}
+ INFO  [registration-image] selection-finished {"kind":"id","canceled":false,"base64Received":true,"durationMs":13324,"mime":"image/png","bytes":40153,"reportedFileBytes":40153,"dataUriValid":true,"jsHeapBytes":12550648}
+ INFO  [registration-image] selection-settled {"kind":"id","durationMs":13326,"activeSelections":0}
+ INFO  [registration-image] submit-pressed {"startedAt":"2026-11-22T12:47:50.490Z","idImageAttached":true,"idImageMime":"image/png","idImageBytes":40153,"residencyImageAttached":false,"residencyImageMime":null,"residencyImageBytes":0,"combinedImageBytes":40153,"jsHeapBytes":13253552}
+ INFO  [registration-api] payload-summary {"idImage":{"attached":true,"mime":"image/png","bytes":40153,"dataUriValid":true},"residencyImage":{"attached":false,"mime":null,"bytes":0,"dataUriValid":false},"combinedImageBytes":40153,"bodyBytes":53892,"bodyWithinBackendLimit":true,"jsHeapBytes":13540312}
+ INFO  [registration-api] request-start {"url":"http://10.0.2.2:3000/auth/register","method":"POST","startedAt":"2026-11-22T12:47:50.501Z","bodyBytes":53892,"bodyWithinBackendLimit":true,"contentType":"application/json"}
+ INFO  [registration-api] response-received {"url":"http://10.0.2.2:3000/auth/register","method":"POST","startedAt":"2026-11-22T12:47:50.501Z","durationMs":406,"status":201}
+Android Bundled 880ms index.js (1 module)
+Android Bundled 1269ms index.js (1 module)

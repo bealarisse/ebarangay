@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -9,7 +9,9 @@ import {
   View,
 } from 'react-native';
 import { BUTTON_CONTAINER } from '../styles/buttonLayout';
-import { EVENT_REMINDER_OPTIONS, INITIAL_COMMUNITY_EVENTS } from '../data/communityEvents';
+import { EVENT_REMINDER_OPTIONS } from '../data/communityEvents';
+import { listCommunityEvents } from '../services/authApi';
+import { BottomNavigation } from './HomeScreen';
 
 const C = {
   background: '#F7F5EC',
@@ -46,19 +48,42 @@ function reminderLabel(event) {
   return `Reminder · ${labels.join(', ')}`;
 }
 
-export default function CommunityCalendarScreen({ onBack, eventData = INITIAL_COMMUNITY_EVENTS, residentRemindersEnabled = false }) {
-  const [displayMonth, setDisplayMonth] = useState(() => new Date(2026, 10, 1));
+export default function CommunityCalendarScreen({ onBack, onNavigate, eventData, eventDataLoading, eventDataError = '', onRetryEvents, residentRemindersEnabled = false, requestNotificationCount = 0 }) {
+  const [loadedEvents, setLoadedEvents] = useState([]);
+  const [loading,setLoading]=useState(!Array.isArray(eventData));
+  const [loadError,setLoadError]=useState('');
+  const refreshEvents = async () => {
+    setLoading(true);setLoadError('');
+    try { const result=await listCommunityEvents();setLoadedEvents(Array.isArray(result.events)?result.events:[]); }
+    catch(error){setLoadError(error.message||'Unable to load events.');}
+    finally{setLoading(false);}
+  };
+  useEffect(() => {
+    if (Array.isArray(eventData)) return undefined;
+    let active = true;
+    listCommunityEvents().then((result) => {
+      if (active) setLoadedEvents(Array.isArray(result.events) ? result.events : []);
+    }).catch((error) => {
+      if (active) setLoadError(error.message || 'Unable to load events.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [eventData]);
+  const events = Array.isArray(eventData) ? eventData : loadedEvents;
+  const displayLoading = typeof eventDataLoading === 'boolean' ? eventDataLoading : loading;
+  const displayError = eventDataError || loadError;
+  const handleRefresh = onRetryEvents || refreshEvents;
+  const [displayMonth, setDisplayMonth] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState(null);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const year = displayMonth.getFullYear();
   const month = displayMonth.getMonth();
 
   const monthEvents = useMemo(
-    () => eventData.filter((event) => {
+    () => events.filter((event) => {
       const [eventYear, eventMonth] = event.date.split('-').map(Number);
       return event.status !== 'Cancelled' && eventYear === year && eventMonth === month + 1;
     }),
-    [eventData, year, month],
+    [events, year, month],
   );
   const eventDates = new Set(monthEvents.map((event) => event.date));
   const today = new Date();
@@ -93,13 +118,11 @@ export default function CommunityCalendarScreen({ onBack, eventData = INITIAL_CO
           <Text style={styles.headerTitle}>Community calendar</Text>
           <Text style={styles.headerSubtitle}>Indang, Cavite</Text>
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Refresh community events" disabled={displayLoading} onPress={handleRefresh} style={styles.refreshButton}><Text style={styles.refreshText}>{displayLoading?'Loading':'Refresh'}</Text></Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.sampleNotice}>
-          <Text style={styles.sampleTitle}>Sample events only</Text>
-          <Text style={styles.sampleText}>These dates and activities are examples for the app preview, not confirmed barangay schedules.</Text>
-        </View>
+        {displayLoading ? <Text style={styles.sectionSubtitle}>Loading community events…</Text> : displayError ? <View style={styles.emptyState}><Text style={styles.emptyTitle}>{events.length ? 'Events may be out of date' : 'Unable to load events'}</Text><Text style={styles.emptyText}>{displayError}</Text><Pressable accessibilityRole="button" onPress={handleRefresh} style={styles.retryButton}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
 
         <View style={styles.calendarCard}>
           <View style={styles.monthHeader}>
@@ -124,7 +147,7 @@ export default function CommunityCalendarScreen({ onBack, eventData = INITIAL_CO
                 <Pressable
                   key={cell.key}
                   accessibilityRole="button"
-                  accessibilityLabel={`${formatDate(key, { month: 'long', day: 'numeric' })}${hasEvent ? ', scheduled sample event' : ''}`}
+                  accessibilityLabel={`${formatDate(key, { month: 'long', day: 'numeric' })}${hasEvent ? ', scheduled community event' : ''}`}
                   accessibilityState={{ selected }}
                   onPress={() => setSelectedDate(selected ? null : key)}
                   style={styles.dayCell}
@@ -139,7 +162,7 @@ export default function CommunityCalendarScreen({ onBack, eventData = INITIAL_CO
           </View>
           <View style={styles.legend}>
             <View style={styles.eventDot} />
-            <Text style={styles.legendText}>Sample activity scheduled</Text>
+            <Text style={styles.legendText}>Community event scheduled</Text>
           </View>
         </View>
 
@@ -151,7 +174,7 @@ export default function CommunityCalendarScreen({ onBack, eventData = INITIAL_CO
           {selectedDate ? <Pressable accessibilityRole="button" onPress={() => setSelectedDate(null)}><Text style={styles.clearFilter}>Show all</Text></Pressable> : null}
         </View>
 
-        {upcomingEvents.length ? upcomingEvents.map((event) => (
+        {!displayLoading && upcomingEvents.length ? upcomingEvents.map((event) => (
           <Pressable key={event.id} accessibilityRole="button" onPress={() => setSelectedEvent(event)} style={styles.eventCard}>
             <View style={styles.eventDateBlock}>
               <Text style={styles.eventMonth}>{formatDate(event.date, { month: 'short' }).toUpperCase()}</Text>
@@ -165,12 +188,12 @@ export default function CommunityCalendarScreen({ onBack, eventData = INITIAL_CO
             </View>
             <Text style={styles.eventChevron}>›</Text>
           </Pressable>
-        )) : (
+        )) : !displayLoading && !displayError ? (
           <View style={styles.emptyState}>
-            <Text style={styles.emptyTitle}>{selectedDate ? 'No sample events on this date' : 'No scheduled sample events'}</Text>
-            <Text style={styles.emptyText}>{selectedDate ? 'Choose another date or show all events.' : 'There are no sample events listed for this month.'}</Text>
+            <Text style={styles.emptyTitle}>{selectedDate ? 'No events on this date' : 'No scheduled events'}</Text>
+            <Text style={styles.emptyText}>{selectedDate ? 'Choose another date or show all events.' : 'There are no events listed for this month.'}</Text>
           </View>
-        )}
+        ) : null}
       </ScrollView>
 
       <Modal visible={Boolean(selectedEvent)} transparent animationType="slide" onRequestClose={() => setSelectedEvent(null)}>
@@ -192,14 +215,12 @@ export default function CommunityCalendarScreen({ onBack, eventData = INITIAL_CO
                 <Text style={styles.detailBody}>{selectedEvent.location}</Text>
                 <Text style={styles.detailLabel}>About this event</Text>
                 <Text style={styles.detailBody}>{selectedEvent.description}</Text>
-                <View style={styles.detailSampleNotice}>
-                  <Text style={styles.detailSampleText}>Sample event only. This is not a confirmed activity or official schedule.</Text>
-                </View>
               </ScrollView>
             ) : null}
           </View>
         </View>
       </Modal>
+      {onNavigate ? <BottomNavigation active="Home" onChange={onNavigate} notificationCount={requestNotificationCount} /> : null}
     </View>
   );
 }
@@ -212,10 +233,9 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1 },
   headerTitle: { color: C.primary, fontSize: 20, fontWeight: '700' },
   headerSubtitle: { color: C.muted, fontSize: 13, marginTop: 2 },
+  refreshButton: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 18, backgroundColor: C.sage },
+  refreshText: { color: C.primary, fontSize: 12, fontWeight: '700' },
   content: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 28 },
-  sampleNotice: { backgroundColor: C.sage, borderLeftWidth: 4, borderLeftColor: C.gold, padding: 12, marginBottom: 15 },
-  sampleTitle: { color: C.primary, fontSize: 13, fontWeight: '700' },
-  sampleText: { color: C.text, fontSize: 12, lineHeight: 17, marginTop: 3 },
   calendarCard: { backgroundColor: C.white, borderWidth: 1, borderColor: C.border, paddingHorizontal: 10, paddingBottom: 12 },
   monthHeader: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   monthButton: { ...BUTTON_CONTAINER, width: 44, height: 44 },
@@ -251,6 +271,8 @@ const styles = StyleSheet.create({
   emptyState: { alignItems: 'center', backgroundColor: C.white, borderWidth: 1, borderColor: C.border, paddingHorizontal: 20, paddingVertical: 28 },
   emptyTitle: { color: C.text, fontSize: 15, fontWeight: '700', textAlign: 'center' },
   emptyText: { color: C.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 5 },
+  retryButton: { paddingHorizontal: 18, paddingVertical: 10, backgroundColor: C.primary, marginTop: 14 },
+  retryText: { color: C.white, fontSize: 12, fontWeight: '700' },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(20, 35, 27, 0.45)', justifyContent: 'flex-end' },
   detailSheet: { maxHeight: '78%', backgroundColor: C.white, borderTopLeftRadius: 12, borderTopRightRadius: 12, paddingHorizontal: 20, paddingTop: 9 },
   sheetTopRow: { minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
@@ -263,6 +285,4 @@ const styles = StyleSheet.create({
   detailReminder: { color: C.primary, fontSize: 12, lineHeight: 17, fontWeight: '600', marginTop: 8 },
   detailLabel: { color: C.text, fontSize: 13, fontWeight: '700', marginTop: 21, marginBottom: 4 },
   detailBody: { color: C.muted, fontSize: 14, lineHeight: 21 },
-  detailSampleNotice: { backgroundColor: C.sage, padding: 12, marginTop: 20 },
-  detailSampleText: { color: C.primary, fontSize: 12, lineHeight: 18, fontWeight: '600' },
 });

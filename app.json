@@ -11,9 +11,19 @@
           "locationWhenInUsePermission": "Allow e-Barangay to use your location only when you tap Use Current Location to fill in an incident address."
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow e-Barangay to access photos so you can upload residency verification documents.",
+          "cameraPermission": "Allow e-Barangay to photograph your residency verification documents.",
+          "microphonePermission": false
+        }
+      ],
       "@react-native-community/datetimepicker",
       "expo-notifications",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-sharing",
+      "expo-splash-screen"
     ],
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -30,7 +40,8 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "package": "com.bealarisse.ebarangay"
     },
     "web": {
       "favicon": "./assets/favicon.png"

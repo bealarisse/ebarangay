@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -10,6 +10,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { getResidentProfile } from '../services/authApi';
+import { BottomNavigation } from './HomeScreen';
 
 const C = {
   bg: '#F7F5EC', white: '#FFFFFF', green: '#244C3B', text: '#303A35',
@@ -17,56 +19,37 @@ const C = {
 };
 
 const INITIAL_PROFILE = {
-  fullName: 'Sample resident',
-  email: 'resident@example.com',
-  mobile: '+63 900 000 0000',
+  fullName: '',
+  firstName: '',
+  middleName: '',
+  lastName: '',
+  suffix: '',
+  email: '',
+  mobile: '',
   birthDate: 'Not provided',
   gender: 'Not provided',
   houseNumber: 'Not provided',
   street: 'Not provided',
-  barangay: 'Not provided',
+  purok: 'Not provided',
   municipality: 'Indang',
   province: 'Cavite',
 };
 
-const INITIAL_ADMIN_PROFILE = {
-  ...INITIAL_PROFILE,
-  fullName: 'Administrator',
-  email: '',
-};
-
 const PROFILE_FIELDS = [
-  { key: 'fullName', label: 'Full name', section: 'personal' },
+  { key: 'firstName', label: 'First name', section: 'personal' },
+  { key: 'middleName', label: 'Middle name', section: 'personal' },
+  { key: 'lastName', label: 'Last name', section: 'personal' },
+  { key: 'suffix', label: 'Suffix', section: 'personal' },
   { key: 'email', label: 'Email address', section: 'personal', keyboardType: 'email-address' },
   { key: 'mobile', label: 'Mobile number', section: 'personal', keyboardType: 'phone-pad' },
   { key: 'birthDate', label: 'Date of birth', section: 'personal' },
   { key: 'gender', label: 'Gender', section: 'personal' },
   { key: 'houseNumber', label: 'House number', section: 'address' },
   { key: 'street', label: 'Street', section: 'address' },
-  { key: 'barangay', label: 'Barangay', section: 'address' },
+  { key: 'purok', label: 'Purok / Sitio', section: 'address' },
   { key: 'municipality', label: 'Municipality', section: 'address' },
   { key: 'province', label: 'Province', section: 'address' },
 ];
-
-function BottomNavigation({ onNavigate }) {
-  const tabs = [
-    { label: 'Home', icon: '\u2302' }, { label: 'Documents', icon: '\u25a4' },
-    { label: 'My Requests', icon: '\u25a4' }, { label: 'Profile', icon: '\u25cb' },
-  ];
-  return (
-    <View style={s.bottomBar}>
-      {tabs.map((tab) => {
-        const selected = tab.label === 'Profile';
-        return (
-          <Pressable key={tab.label} accessibilityRole="button" accessibilityLabel={`Open ${tab.label}`} onPress={() => onNavigate(tab.label)} style={[s.tab, selected && s.tabActive]}>
-            <Text style={[s.tabIcon, selected && s.tabSelected]}>{tab.icon}</Text>
-            <Text style={[s.tabLabel, selected && s.tabSelected]}>{tab.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 function Section({ title, description, icon, expanded, onPress, children }) {
   return (
@@ -84,17 +67,23 @@ function Section({ title, description, icon, expanded, onPress, children }) {
   );
 }
 
-export default function ProfileScreen({ onNavigate, onLogout, eventRemindersEnabled = false, onEventRemindersChange, accountType = 'resident', accountData, showBottomNavigation = true }) {
+export default function ProfileScreen({ onNavigate, onLogout, onSaveProfile, eventRemindersEnabled = false, onEventRemindersChange, onEventRemindersLoaded, accountType = 'resident', accountData, token, showBottomNavigation = true, requestNotificationCount = 0 }) {
   const initialProfile = accountType === 'administrator'
-    ? { ...INITIAL_ADMIN_PROFILE, email: accountData?.email || INITIAL_ADMIN_PROFILE.email, fullName: accountData?.fullName || INITIAL_ADMIN_PROFILE.fullName }
-    : INITIAL_PROFILE;
+    ? { ...INITIAL_PROFILE, email: accountData?.email || '', fullName: accountData?.fullName || '' }
+    : { ...INITIAL_PROFILE, fullName: accountData?.fullName || '', firstName: accountData?.firstName || '', middleName: accountData?.middleName || '', lastName: accountData?.lastName || '', suffix: accountData?.suffix || '', email: accountData?.email || '', mobile: accountData?.contactNumber || '', birthDate: accountData?.birthdate || 'Not provided', gender: accountData?.gender || 'Not provided', houseNumber: accountData?.houseNumber || '', street: accountData?.street || '', purok: accountData?.purok || 'Not provided' };
   const [profile, setProfile] = useState(initialProfile);
   const [draft, setDraft] = useState(initialProfile);
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState('personal');
   const [announcementNotifications, setAnnouncementNotifications] = useState(true);
   const [requestNotifications, setRequestNotifications] = useState(true);
+  const [profileError, setProfileError] = useState('');
+  useEffect(() => { if (accountType !== 'resident' || !token) return undefined; let active = true; getResidentProfile(token).then(({ profile: resident }) => { if (!active) return; const next = { fullName: resident.fullName, firstName: resident.firstName, middleName: resident.middleName, lastName: resident.lastName, suffix: resident.suffix, email: resident.email, mobile: resident.contactNumber, birthDate: resident.birthdate, gender: resident.gender, houseNumber: resident.houseNumber, street: resident.street, purok: resident.purok, municipality: 'Indang', province: 'Cavite' }; setProfile(next); setDraft(next); setAnnouncementNotifications(resident.preferences.announcements); setRequestNotifications(resident.preferences.documentRequests); onEventRemindersLoaded?.(resident.preferences.eventReminders); }).catch((error) => { if (active) setProfileError(error.message || 'Unable to load profile.'); }); return () => { active = false; }; }, [accountType, token, onEventRemindersLoaded]);
 
+  const displayName = accountType === 'administrator'
+    ? (accountData?.fullName?.trim() || accountData?.email || '')
+    : (profile.fullName || 'Resident');
+  const displayEmail = accountType === 'administrator' ? (accountData?.email || '') : profile.email;
   const toggleSection = (section) => setExpanded((current) => current === section ? null : section);
   const startEditing = () => {
     setDraft(profile);
@@ -105,11 +94,7 @@ export default function ProfileScreen({ onNavigate, onLogout, eventRemindersEnab
     setDraft(profile);
     setEditing(false);
   };
-  const saveEditing = () => {
-    setProfile(draft);
-    setEditing(false);
-    Alert.alert('Profile saved', 'Your changes are saved for this session.');
-  };
+  const saveEditing = async () => { if (accountType !== 'resident' || !onSaveProfile) return; try { await onSaveProfile({ firstName: draft.firstName, middleName: draft.middleName, lastName: draft.lastName, suffix: draft.suffix, gender: draft.gender, houseNumber: draft.houseNumber, street: draft.street, purok: draft.purok, contactNumber: draft.mobile, preferences: { announcements: announcementNotifications, documentRequests: requestNotifications, eventReminders: eventRemindersEnabled } }); const saved = { ...draft, fullName: [draft.firstName, draft.middleName, draft.lastName, draft.suffix].filter(Boolean).join(' ') }; setProfile(saved); setDraft(saved); setEditing(false); setProfileError(''); Alert.alert('Profile saved', 'Your changes are saved to your account.'); } catch (error) { setProfileError(error.message || 'Unable to save profile.'); } };
   const confirmLogout = () => Alert.alert(
     'Log out?',
     'You will return to the sign-in screen.',
@@ -119,11 +104,13 @@ export default function ProfileScreen({ onNavigate, onLogout, eventRemindersEnab
     ],
   );
   const renderField = (field) => {
-    const value = editing ? draft[field.key] : profile[field.key];
+    const value = accountType === 'administrator' && field.key === 'email'
+      ? (accountData?.email || '')
+      : editing ? draft[field.key] : profile[field.key];
     return (
       <View key={field.key} style={s.fieldRow}>
         <Text style={s.fieldLabel}>{field.label}</Text>
-        {editing ? (
+        {editing && !['email', 'birthDate'].includes(field.key) ? (
           <TextInput
             accessibilityLabel={field.label}
             value={value}
@@ -159,16 +146,16 @@ export default function ProfileScreen({ onNavigate, onLogout, eventRemindersEnab
 
         <View style={s.profileCard}>
           <View style={s.profileIdentity}>
-            <View style={s.avatar}><Text style={s.avatarText}>{(profile.fullName.trim().split(/\s+/).map((part) => part[0]).join('').slice(0, 2) || 'R').toUpperCase()}</Text></View>
+            <View style={s.avatar}><Text style={s.avatarText}>{((displayName.trim() || displayEmail.split('@')[0] || 'R').split(/\s+/).map((part) => part[0]).join('').slice(0, 2)).toUpperCase()}</Text></View>
             <View style={s.profileSummary}>
-              <Text style={s.residentName}>{profile.fullName || 'Resident'}</Text>
-              <Text style={s.contactText}>{profile.email || profile.mobile}</Text>
-              <Text style={s.locationText}>{[profile.barangay !== 'Not provided' ? `Brgy. ${profile.barangay}` : null, profile.municipality, profile.province].filter(Boolean).join(', ')}</Text>
+              <Text style={s.residentName}>{displayName}</Text>
+              <Text style={s.contactText}>{displayEmail || profile.mobile}</Text>
+              <Text style={s.locationText}>{[profile.purok && profile.purok !== 'Not provided' ? `Purok ${profile.purok}` : null, profile.municipality, profile.province].filter(Boolean).join(', ')}</Text>
             </View>
           </View>
           <View style={s.profileCardFooter}>
-            <View style={s.sampleTag}><Text style={s.sampleTagText}>{accountType === 'administrator' ? 'Administrator' : 'Sample profile'}</Text></View>
-            {!editing ? (
+            <View style={s.profileTag}><Text style={s.profileTagText}>{accountType === 'administrator' ? 'Administrator' : 'Profile'}</Text></View>
+            {!editing && accountType === 'resident' ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Edit Profile" onPress={startEditing} style={s.editButton}>
                 <Text style={s.editButtonText}>Edit Profile</Text>
               </Pressable>
@@ -176,6 +163,7 @@ export default function ProfileScreen({ onNavigate, onLogout, eventRemindersEnab
           </View>
         </View>
 
+        {profileError ? <Text style={s.profileError}>{profileError}</Text> : null}
         {editing ? (
           <View style={s.editActions}>
             <Pressable accessibilityRole="button" onPress={cancelEditing} style={s.cancelButton}><Text style={s.cancelText}>Cancel</Text></Pressable>
@@ -188,14 +176,14 @@ export default function ProfileScreen({ onNavigate, onLogout, eventRemindersEnab
           {PROFILE_FIELDS.filter((field) => field.section === 'personal').map(renderField)}
         </Section>
         {accountType === 'resident' ? (
-          <Section title="Address Information" description="House number, street and locality" icon={"\u2316"} expanded={expanded === 'address'} onPress={() => toggleSection('address')}>
+        <Section title="Address Information" description="House number, street and locality" icon={"\u2316"} expanded={expanded === 'address'} onPress={() => toggleSection('address')}>
             {PROFILE_FIELDS.filter((field) => field.section === 'address').map(renderField)}
           </Section>
         ) : null}
         <Text style={[s.groupHeading, s.secondGroupHeading]}>ACCOUNT &amp; PREFERENCES</Text>
         <Section title="Account & Security" description="Password and account protection" icon={"\u25a3"} expanded={expanded === 'security'} onPress={() => toggleSection('security')}>
-          <View style={s.infoRow}><Text style={s.fieldLabel}>Sign-in method</Text><Text style={s.fieldValue}>{accountType === 'administrator' ? 'Demo role selection' : 'Email or mobile number'}</Text></View>
-          <View style={s.securityNote}><Text style={s.securityNoteText}>{accountType === 'administrator' ? 'Administrator access is selected for this demo session.' : 'Password and account recovery options are managed through your account sign-in.'}</Text></View>
+          <View style={s.infoRow}><Text style={s.fieldLabel}>Sign-in method</Text><Text style={s.fieldValue}>{accountType === 'administrator' ? 'Administrator account' : 'Email or mobile number'}</Text></View>
+          <View style={s.securityNote}><Text style={s.securityNoteText}>{accountType === 'administrator' ? 'Administrator account access is active.' : 'Password and account recovery options are managed through your account sign-in.'}</Text></View>
         </Section>
         <Section title="Notification Settings" description={accountType === 'administrator' ? 'Manage administrator notifications' : 'Announcements, requests and event reminders'} icon={"\u2022"} expanded={expanded === 'notifications'} onPress={() => toggleSection('notifications')}>
           <View style={s.notificationRow}>
@@ -203,14 +191,14 @@ export default function ProfileScreen({ onNavigate, onLogout, eventRemindersEnab
               <Text style={s.fieldValue}>Announcements</Text>
               <Text style={s.notificationHint}>Community notices and advisories</Text>
             </View>
-            <Switch accessibilityLabel="Announcement notifications" value={announcementNotifications} onValueChange={setAnnouncementNotifications} trackColor={{ false: '#C9D0C9', true: '#A8C1AE' }} thumbColor={announcementNotifications ? C.green : '#F7F8F6'} />
+            <Switch accessibilityLabel="Announcement notifications" value={announcementNotifications} onValueChange={async(value)=>{setAnnouncementNotifications(value);if(accountType==='resident'){try{await onSaveProfile?.({preferences:{announcements:value}});}catch(error){setAnnouncementNotifications(!value);setProfileError(error.message||'Unable to save preference.');}}}} trackColor={{ false: '#C9D0C9', true: '#A8C1AE' }} thumbColor={announcementNotifications ? C.green : '#F7F8F6'} />
           </View>
           <View style={s.notificationRow}>
             <View style={s.notificationCopy}>
               <Text style={s.fieldValue}>Document requests</Text>
               <Text style={s.notificationHint}>Updates about request status</Text>
             </View>
-            <Switch accessibilityLabel="Document request notifications" value={requestNotifications} onValueChange={setRequestNotifications} trackColor={{ false: '#C9D0C9', true: '#A8C1AE' }} thumbColor={requestNotifications ? C.green : '#F7F8F6'} />
+            <Switch accessibilityLabel="Document request notifications" value={requestNotifications} onValueChange={async(value)=>{setRequestNotifications(value);if(accountType==='resident'){try{await onSaveProfile?.({preferences:{documentRequests:value}});}catch(error){setRequestNotifications(!value);setProfileError(error.message||'Unable to save preference.');}}}} trackColor={{ false: '#C9D0C9', true: '#A8C1AE' }} thumbColor={requestNotifications ? C.green : '#F7F8F6'} />
           </View>
           {accountType === 'resident' ? (
             <View style={s.notificationRow}>
@@ -232,7 +220,7 @@ export default function ProfileScreen({ onNavigate, onLogout, eventRemindersEnab
           <Text style={s.logoutText}>Log Out</Text>
         </Pressable>
       </ScrollView>
-      {showBottomNavigation ? <BottomNavigation onNavigate={onNavigate} /> : null}
+      {showBottomNavigation ? <BottomNavigation active="Profile" onChange={onNavigate} notificationCount={requestNotificationCount} /> : null}
     </View>
   );
 }
@@ -249,6 +237,7 @@ const s = StyleSheet.create({
   pageTitle: { color: C.text, fontSize: 24, lineHeight: 30, fontWeight: '700' },
   pageSubtitle: { color: C.muted, fontSize: 13, marginTop: 3 },
   profileCard: { padding: 18, backgroundColor: C.green, borderRadius: 15, borderWidth: 1, borderColor: '#1D3E31', marginBottom: 24 },
+  profileError: { color: '#8A3B32', fontSize: 12, marginBottom: 12 },
   profileIdentity: { flexDirection: 'row', alignItems: 'center', gap: 15 },
   avatar: { width: 78, height: 78, borderRadius: 39, backgroundColor: '#F3F1E6', borderWidth: 3, borderColor: 'rgba(255,255,255,0.6)', alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: C.green, fontSize: 24, fontWeight: '700' },
@@ -257,8 +246,8 @@ const s = StyleSheet.create({
   contactText: { color: '#E5ECE7', fontSize: 12, lineHeight: 17, marginTop: 4 },
   locationText: { color: '#E5ECE7', fontSize: 12, lineHeight: 17, marginTop: 2 },
   profileCardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 15, paddingTop: 13, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.22)' },
-  sampleTag: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.13)' },
-  sampleTagText: { color: '#E5ECE7', fontSize: 10, fontWeight: '600' },
+  profileTag: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.13)' },
+  profileTagText: { color: '#E5ECE7', fontSize: 10, fontWeight: '600' },
   editButton: { minHeight: 38, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: 'rgba(255,255,255,0.58)', alignItems: 'center', justifyContent: 'center' },
   editButtonText: { color: C.white, fontSize: 13, fontWeight: '700' },
   groupHeading: { color: C.muted, fontSize: 11, letterSpacing: 1, fontWeight: '700', marginBottom: 9, marginLeft: 2 },
@@ -294,10 +283,4 @@ const s = StyleSheet.create({
   logoutButton: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 7, borderRadius: 9, borderWidth: 1, borderColor: '#D9B8B0', backgroundColor: '#FFFDFC' },
   logoutIcon: { color: '#8A3B32', fontSize: 19 },
   logoutText: { color: '#8A3B32', fontSize: 14, fontWeight: '700' },
-  bottomBar: { minHeight: 82, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, flexDirection: 'row', alignItems: 'stretch', justifyContent: 'space-between', backgroundColor: C.white, borderTopWidth: 1, borderColor: C.border },
-  tab: { flex: 1, borderRadius: 6, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  tabActive: { backgroundColor: C.sage },
-  tabIcon: { color: '#647168', fontSize: 23, lineHeight: 27 },
-  tabLabel: { color: '#647168', fontSize: 12, fontWeight: '500' },
-  tabSelected: { color: C.green, fontWeight: '700' },
 });

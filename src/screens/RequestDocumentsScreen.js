@@ -1,6 +1,7 @@
-﻿import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  ActivityIndicator,
   Modal,
   Platform,
   Pressable,
@@ -11,7 +12,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
+import { BottomNavigation } from './HomeScreen';
+import { getDocumentCatalog, submitDocumentRequest } from '../services/authApi';
+import { isValidPhilippineMobile } from '../utils/validation';
 
 const C = {
   bg: '#F7F5EC', white: '#FFFFFF', blue: '#244C3B', navy: '#303A35',
@@ -19,24 +24,15 @@ const C = {
   mint: '#DCE8DE', active: '#DCE8DE', inactive: '#5F6A63', gold: '#B69A5A',
 };
 
-const DOCUMENTS = [
-  { name: 'Barangay Clearance', description: 'For employment and other official transactions.', requirements: ['Valid government-issued ID', 'Proof of residency'], fee: '₱50.00', icon: '▤', group: 'Personal documents', processing: 'Typical estimate: 1–2 working days after approval' },
-  { name: 'Certificate of Residency', description: 'Proof of residence in Indang, Cavite.', requirements: ['Valid government-issued ID', 'Proof of residency'], fee: '₱30.00', icon: '⌂', group: 'Personal documents', processing: 'Typical estimate: 1–2 working days after approval' },
-  { name: 'Indigency Certificate', description: 'For medical, educational or financial assistance.', requirements: ['Valid government-issued ID', 'Supporting documents for stated purpose may be requested'], fee: '₱0.00', icon: '♡', group: 'Personal documents', processing: 'Typical estimate: 1–2 working days after approval', free: true },
-  { name: 'Business Permit', description: 'For registering or renewing your local business.', requirements: ['Business registration documents', 'Valid government-issued ID'], fee: '₱200.00', icon: '⌂', group: 'Business documents', processing: 'Typical estimate: 3–5 working days after approval' },
+const DOCUMENT_METADATA = [
+  { name: 'Barangay Clearance', description: 'For employment and other official transactions.', group: 'Personal documents' },
+  { name: 'Certificate of Residency', description: 'Proof of residence in Indang, Cavite.', group: 'Personal documents' },
+  { name: 'Indigency Certificate', description: 'For medical, educational or financial assistance.', processingTime: '1–2 working days before confirmation', group: 'Personal documents' },
+  { name: 'Business Permit', description: 'For registering or renewing your local business.', group: 'Business documents' },
+  { name: 'Solicitation', description: 'Request a solicitation letter for community fundraising or support.', group: 'Personal documents' },
 ];
 
 const PURPOSES = ['Employment', 'Educational', 'Medical Assistance', 'Financial Assistance', 'Personal Use', 'Business Requirement', 'Other'];
-const FULFILLMENT_OPTIONS = [
-  { name: 'Digital PDF Copy', detail: 'Download in the app', icon: '↓' },
-  { name: 'Physical Pickup', detail: 'Collect at barangay hall', icon: '▣' },
-];
-const PAYMENT_OPTIONS = [
-  { name: 'GCash', detail: 'E-wallet preference' },
-  { name: 'Maya', detail: 'E-wallet preference' },
-  { name: 'Debit Card', detail: 'Card preference' },
-];
-
 function PageHeader({ onBack }) {
   return (
     <View style={s.header}>
@@ -55,7 +51,6 @@ function DocumentCard({ document, onRequest }) {
   return (
     <View style={s.documentCard}>
       <View style={s.documentInfo}>
-        <View style={s.documentIconBox}><Text style={s.documentIcon}>{document.icon}</Text></View>
         <View style={s.documentCopy}>
           <Text style={s.documentName}>{document.name}</Text>
           <Text style={s.description}>{document.description}</Text>
@@ -74,23 +69,6 @@ function DocumentCard({ document, onRequest }) {
   );
 }
 
-function BottomNavigation({ onNavigate }) {
-  const tabs = [
-    { title: 'Home', icon: '⌂' }, { title: 'Documents', icon: '▤', active: true },
-    { title: 'My Requests', icon: '▤' }, { title: 'News', icon: '⚑' },
-  ];
-  return (
-    <View style={s.bottomBar}>
-      {tabs.map((tab) => (
-        <Pressable key={tab.title} accessibilityRole="button" accessibilityLabel={`Open ${tab.title}`} onPress={() => onNavigate(tab.title)} style={[s.tab, tab.active && s.activeTab]}>
-          <Text style={[s.tabIcon, tab.active && s.activeTabText]}>{tab.icon}</Text>
-          <Text style={[s.tabLabel, tab.active && s.activeTabText]}>{tab.title}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
 function ReviewRow({ label, value, emphasis }) {
   return (
     <View style={s.reviewRow}>
@@ -98,11 +76,6 @@ function ReviewRow({ label, value, emphasis }) {
       <Text style={[s.reviewValue, emphasis && s.reviewAmount]}>{value}</Text>
     </View>
   );
-}
-
-function sampleAmount(value) {
-  const amount = Number(String(value || '').replace(/[^\d.]/g, '')) || 0;
-  return amount.toFixed(2);
 }
 
 function formatPeso(value) {
@@ -115,6 +88,7 @@ function RequestField({ label, value, onChangeText, placeholder, error, keyboard
       <Text style={s.formLabel}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
+        editable={false}
         autoCapitalize={keyboardType === 'email-address' ? 'none' : 'words'}
         keyboardType={keyboardType}
         onChangeText={onChangeText}
@@ -128,37 +102,63 @@ function RequestField({ label, value, onChangeText, placeholder, error, keyboard
   );
 }
 
-export default function RequestDocumentsScreen({ onBack, onNavigate }) {
+export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, onSubmitted, accountData, requestNotificationCount = 0 }) {
   const [query, setQuery] = useState('');
+  const [catalog, setCatalog] = useState(null);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState('');
   const [selectedDocument, setSelectedDocument] = useState(null);
   const [purpose, setPurpose] = useState('Employment');
-  const [fulfillment, setFulfillment] = useState('Digital PDF Copy');
-  const [paymentMethod, setPaymentMethod] = useState(null);
+  const [digitalCopy, setDigitalCopy] = useState(false);
   const [resident, setResident] = useState({ fullName: '', mobile: '', address: '' });
+  const [attachments, setAttachments] = useState({});
+  const [attachmentBusy, setAttachmentBusy] = useState(null);
   const [formErrors, setFormErrors] = useState({});
   const [purposeOpen, setPurposeOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [paymentReviewOpen, setPaymentReviewOpen] = useState(false);
-  const [paymentStatus, setPaymentStatus] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const loadCatalog = useCallback(async () => {
+    setCatalogLoading(true);setCatalogError('');
+    try { const result=await getDocumentCatalog(authToken);setCatalog(Array.isArray(result.documents)?result.documents:[]); }
+    catch(error){setCatalogError(error.message||'Unable to load current document fees.');}
+    finally{setCatalogLoading(false);}
+  },[authToken]);
+  useEffect(() => {
+    let active = true;
+    if (!authToken) {
+      Promise.resolve().then(() => { if (active) { setCatalogError('Sign in again to view document fees.'); setCatalogLoading(false); } });
+      return () => { active = false; };
+    }
+    getDocumentCatalog(authToken).then((result) => {
+      if (active) setCatalog(Array.isArray(result.documents) ? result.documents : []);
+    }).catch((error) => {
+      if (active) setCatalogError(error.message || 'Unable to load current document fees.');
+    }).finally(() => { if (active) setCatalogLoading(false); });
+    return () => { active = false; };
+  }, [authToken]);
+  const documents = useMemo(() => {
+    const pricing=new Map((catalog||[]).map((item)=>[item.name,item]));
+    return DOCUMENT_METADATA.filter((document)=>pricing.has(document.name)).map((document)=>{
+      const fee=pricing.get(document.name);
+      return {...document,requirements:Array.isArray(fee.requirements)?fee.requirements:[],processingTime:typeof fee.processingTime==='string'&&fee.processingTime.trim()?fee.processingTime.trim():document.processingTime||null,physicalFeeCents:fee.physicalFeeCents,digitalFeeCents:fee.digitalFeeCents,digitalAvailable:fee.digitalAvailable,fee:formatPeso(fee.physicalFeeCents/100),digitalFee:formatPeso(fee.digitalFeeCents/100),free:fee.physicalFeeCents===0};
+    });
+  },[catalog]);
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    return normalized ? DOCUMENTS.filter((doc) => doc.name.toLowerCase().includes(normalized)) : DOCUMENTS;
-  }, [query]);
+    return normalized ? documents.filter((doc) => doc.name.toLowerCase().includes(normalized)) : documents;
+  }, [query,documents]);
   const personalDocuments = filtered.filter((doc) => doc.group === 'Personal documents');
   const businessDocuments = filtered.filter((doc) => doc.group === 'Business documents');
+  const selectedTotalFeeCents=(selectedDocument?.physicalFeeCents||0)+(digitalCopy&&selectedDocument?.digitalAvailable?selectedDocument.digitalFeeCents:0);
 
   const openRequest = (document) => {
-    // TODO: Connect resident information
-    // TODO: Submit document request to backend
     setPurpose('Employment');
-    setFulfillment('Digital PDF Copy');
-    setPaymentMethod(null);
-    setResident({ fullName: '', mobile: '', address: '' });
+    setDigitalCopy(false);
+    setResident({ fullName: accountData?.fullName || '', mobile: accountData?.contactNumber || '', address: accountData?.address || '' });
+    setAttachments({});
     setFormErrors({});
     setPurposeOpen(false);
     setReviewOpen(false);
-    setPaymentReviewOpen(false);
-    setPaymentStatus('');
     setSelectedDocument(document);
   };
 
@@ -166,9 +166,8 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
     setSelectedDocument(null);
     setPurposeOpen(false);
     setReviewOpen(false);
-    setPaymentReviewOpen(false);
-    setPaymentStatus('');
     setFormErrors({});
+    setAttachments({});
   };
 
   const updateResident = (field, value) => {
@@ -176,29 +175,127 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
     if (formErrors[field]) setFormErrors((current) => ({ ...current, [field]: undefined }));
   };
 
+  const pickRequirementFile = async (requirement) => {
+    if (attachmentBusy) return;
+    setAttachmentBusy(requirement.id);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: requirement.allowedFormats,
+        multiple: false,
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      if (__DEV__) {
+        console.info('[Resident document attachment] picker asset', {
+          uri: asset.uri,
+          uriScheme: typeof asset.uri === 'string' ? asset.uri.split(':', 1)[0] : null,
+          mimeType: asset.mimeType || null,
+          fileName: asset.name || null,
+          fileSizeBytes: asset.size ?? null,
+          copyToCacheDirectory: true,
+        });
+      }
+      const fileName = typeof asset.name === 'string' ? asset.name : '';
+      if (!fileName) throw new Error('The document picker did not return a file name. Please choose a named file.');
+      const extension = fileName.split('.').pop()?.toLowerCase();
+      const mimeByExtension = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', pdf: 'application/pdf' };
+      const assetMimeType = typeof asset.mimeType === 'string' ? asset.mimeType.toLowerCase() : '';
+      const mimeType = requirement.allowedFormats.includes(assetMimeType) ? assetMimeType : mimeByExtension[extension];
+      if (!mimeType || !requirement.allowedFormats.includes(mimeType)) {
+        Alert.alert('Unsupported file', `${requirement.name} accepts ${requirement.allowedFormats.map((type) => type === 'application/pdf' ? 'PDF' : type === 'image/png' ? 'PNG' : 'JPG/JPEG').join(', ')} files.`);
+        return;
+      }
+      if (typeof asset.uri !== 'string' || (Platform.OS !== 'web' && !/^(file|content):\/\//i.test(asset.uri))) {
+        throw new Error('The document picker returned an invalid file URI. Please try again.');
+      }
+      const size = Number.isFinite(asset.size) ? asset.size : null;
+      if (size !== null && size > requirement.maxFileSizeBytes) {
+        Alert.alert('File size not allowed', `Choose a file smaller than ${(requirement.maxFileSizeBytes / (1024 * 1024)).toFixed(0)} MB.`);
+        return;
+      }
+      let attachmentData;
+      if (Platform.OS === 'web') {
+        let base64;
+        if (asset.base64) base64 = asset.base64;
+        else if (asset.file) {
+          const bytes = new Uint8Array(await asset.file.arrayBuffer());
+          let binary = '';
+          for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+          base64 = btoa(binary);
+        }
+        if (!base64) throw new Error('The selected file was empty or could not be read. Choose another file.');
+        const decodedSize = Math.floor(base64.length * 3 / 4) - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
+        if (decodedSize > requirement.maxFileSizeBytes) {
+          Alert.alert('File size not allowed', `Choose a file smaller than ${(requirement.maxFileSizeBytes / (1024 * 1024)).toFixed(0)} MB.`);
+          return;
+        }
+        attachmentData = { requirementId: requirement.id, name: fileName, mimeType, data: `data:${mimeType};base64,${base64}` };
+      } else {
+        // DocumentPicker already copies Android content:// documents into app cache
+        // when copyToCacheDirectory is true. Keep its URI; don't re-copy or read it
+        // through FileSystem, which can fail under Expo Go's Android URI permissions.
+        attachmentData = { requirementId: requirement.id, name: fileName, mimeType, uri: asset.uri, size };
+      }
+      setAttachments((current) => ({ ...current, [requirement.id]: attachmentData }));
+      setFormErrors((current) => ({ ...current, [`attachment-${requirement.id}`]: undefined }));
+    } catch (error) {
+      Alert.alert('Unable to add attachment', error.message || 'The selected document could not be read. Please try again.');
+    } finally {
+      setAttachmentBusy(null);
+    }
+  };
+
   const reviewRequest = () => {
     const nextErrors = {};
     if (!resident.fullName.trim()) nextErrors.fullName = 'Enter the resident’s full name.';
-    if (!/^\+?[\d\s()-]{7,20}$/.test(resident.mobile.trim())) nextErrors.mobile = 'Enter a valid contact number.';
+    if (!isValidPhilippineMobile(resident.mobile)) nextErrors.mobile = 'Enter a valid 11-digit Philippine mobile number.';
     if (!resident.address.trim()) nextErrors.address = 'Enter the resident’s current address.';
+    for (const requirement of selectedDocument?.requirements || []) {
+      if (requirement.required && !attachments[requirement.id]) nextErrors[`attachment-${requirement.id}`] = `Upload ${requirement.name}.`;
+    }
     setFormErrors(nextErrors);
-    if (!selectedDocument || !purpose || !fulfillment || Object.keys(nextErrors).length > 0) {
+    if (!selectedDocument || !purpose || Object.keys(nextErrors).length > 0) {
       Alert.alert('Check the request details', 'Complete the required resident information and request choices before reviewing.');
       return;
     }
     setReviewOpen(true);
   };
 
-  const submitRequest = () => {
-    Alert.alert(
-      'Submission unavailable',
-      'Your request has not been sent. Online submission is not available because the barangay backend is not connected. Your entries remain on this review screen.',
-      [{ text: 'OK' }],
-    );
-  };
-
-  const showPaymentUnavailable = () => {
-    setPaymentStatus('unavailable');
+  const submitRequest = async () => {
+    if (!selectedDocument || submitting) return;
+    const missingAttachment = selectedDocument.requirements?.find((requirement) => requirement.required && !attachments[requirement.id]);
+    if (missingAttachment) {
+      Alert.alert('Required attachment missing', `Upload ${missingAttachment.name} before submitting.`);
+      setReviewOpen(false);
+      setFormErrors((current) => ({ ...current, [`attachment-${missingAttachment.id}`]: `Upload ${missingAttachment.name}.` }));
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const result = await submitDocumentRequest(authToken, {
+        document: selectedDocument.name,
+        residentName: resident.fullName.trim(),
+        mobile: resident.mobile.trim(),
+        address: resident.address.trim(),
+        purpose,
+        digitalCopy: selectedDocument.name === 'Solicitation' && digitalCopy,
+        attachments: Object.values(attachments),
+      });
+      closeRequest();
+      onSubmitted?.();
+      Alert.alert('Request submitted', `Your request ${result.reference} is awaiting Barangay Admin review. No payment is due now. If approved, payment options will appear in My Requests.`);
+    } catch (error) {
+      const title = error.category === 'network' ? 'Connection problem'
+        : error.category === 'authentication' ? 'Sign-in required'
+          : error.category === 'attachment' ? 'Attachment upload failed'
+            : error.category === 'server' ? 'Document request service error'
+              : error.category === 'validation' ? 'Check request details'
+                : 'Unable to submit request';
+      Alert.alert(title, error.message || 'Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const cancelRequest = () => {
@@ -213,6 +310,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
       <StatusBar barStyle="dark-content" backgroundColor={C.white} />
       <PageHeader onBack={onBack} />
       <ScrollView style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {catalogLoading ? <ActivityIndicator accessibilityLabel="Loading document fees" color={C.blue} style={s.catalogLoading} /> : catalogError ? <View style={s.emptyState}><Text style={s.emptyTitle}>Unable to load current fees</Text><Text style={s.emptyText}>{catalogError}</Text><Pressable accessibilityRole="button" onPress={loadCatalog} style={s.catalogRetry}><Text style={s.catalogRetryText}>Retry</Text></Pressable></View> : null}
         <View style={s.searchBox}>
           <View style={s.searchIcon} accessibilityElementsHidden><View style={s.searchLens} /><View style={s.searchHandle} /></View>
           <TextInput
@@ -227,78 +325,31 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
           {query.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery('')} style={s.clearSearchButton}><Text style={s.clearSearch}>{'\u00D7'}</Text></Pressable>}
         </View>
 
-        {personalDocuments.length > 0 && (
+        {!catalogLoading&&!catalogError&&personalDocuments.length > 0 && (
           <View style={s.section}>
             <View style={s.sectionHeader}><Text style={s.sectionTitle}>Personal documents</Text><Text style={s.count}>{personalDocuments.length} {personalDocuments.length === 1 ? 'document' : 'documents'}</Text></View>
             {personalDocuments.map((doc) => <DocumentCard key={doc.name} document={doc} onRequest={openRequest} />)}
           </View>
         )}
-        {businessDocuments.length > 0 && (
+        {!catalogLoading&&!catalogError&&businessDocuments.length > 0 && (
           <View style={s.section}>
             <View style={s.sectionHeader}><Text style={s.sectionTitle}>Business documents</Text><Text style={s.count}>{businessDocuments.length} {businessDocuments.length === 1 ? 'document' : 'documents'}</Text></View>
             {businessDocuments.map((doc) => <DocumentCard key={doc.name} document={doc} onRequest={openRequest} />)}
           </View>
         )}
-        {filtered.length === 0 && <View style={s.emptyState}><Text style={s.emptyTitle}>No documents found</Text><Text style={s.emptyText}>Try another document name.</Text></View>}
+        {!catalogLoading&&!catalogError&&filtered.length === 0 && <View style={s.emptyState}><Text style={s.emptyTitle}>{query?'No documents found':'No document types available'}</Text><Text style={s.emptyText}>{query?'Try another document name.':'The document catalog is currently empty.'}</Text></View>}
 
       </ScrollView>
-      <BottomNavigation onNavigate={onNavigate} />
+      <BottomNavigation active="Documents" onChange={onNavigate} notificationCount={requestNotificationCount} />
 
       <Modal visible={Boolean(selectedDocument)} transparent animationType="slide" statusBarTranslucent onRequestClose={closeRequest}>
         <View style={s.modalBackdrop}>
           <View style={s.sheet}>
             <View style={s.handle} />
-            {reviewOpen ? paymentReviewOpen ? (
+            {reviewOpen ? (
               <>
                 <View style={s.sheetHeader}>
-                  <View style={s.sheetTitleBlock}><Text style={s.modalTitle}>Payment review</Text><Text style={s.modalSubtitle}>Sample amounts only · payment is not available</Text></View>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Close payment review" onPress={closeRequest} style={s.closeButton}><Text style={s.closeText}>{'\u00D7'}</Text></Pressable>
-                </View>
-                <ScrollView contentContainerStyle={s.sheetContent} showsVerticalScrollIndicator={false}>
-                  <View style={s.paymentDocument}>
-                    <Text style={s.paymentDocumentLabel}>Document</Text>
-                    <Text style={s.paymentDocumentName}>{selectedDocument?.name}</Text>
-                  </View>
-
-                  <View style={s.paymentSummary}>
-                    <ReviewRow label="Sample document fee" value={selectedDocument?.fee} />
-                    <ReviewRow label="Additional charges (sample)" value="₱0.00" />
-                    <View style={s.reviewDivider} />
-                    <ReviewRow label="Total sample amount" value={formatPeso(sampleAmount(selectedDocument?.fee))} emphasis />
-                  </View>
-
-                  <Text style={s.paymentSectionTitle}>Selected payment preference</Text>
-                  <Text style={s.paymentSelectedMethod}>{paymentMethod || 'No method selected'}</Text>
-                  <Text style={s.paymentMethodHelp}>GCash and Maya are preference examples only. No payment provider or credential form is connected.</Text>
-
-                  {paymentStatus === 'unavailable' ? (
-                    <View accessibilityLiveRegion="polite" style={s.paymentStatusNotice}>
-                      <Text style={s.paymentStatusTitle}>Payment not processed</Text>
-                      <Text style={s.paymentStatusText}>Actual payment processing is not available. No payment was made and no transaction was created.</Text>
-                    </View>
-                  ) : (
-                    <View style={s.paymentNoticeBox}>
-                      <Text style={s.paymentNoticeTitle}>Payment processing unavailable</Text>
-                      <Text style={s.paymentNoticeBody}>All amounts are sample values until confirmed by the barangay. This frontend preview has no payment gateway.</Text>
-                    </View>
-                  )}
-
-                  <Pressable accessibilityRole="button" onPress={showPaymentUnavailable} style={s.modalButton}>
-                    <Text style={s.modalButtonText}>Show Payment Status</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => { setPaymentReviewOpen(false); setPaymentStatus(''); }} style={s.reviewEditButton}>
-                    <Text style={s.reviewEditText}>Back to request review</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" onPress={() => { setReviewOpen(false); setPaymentReviewOpen(false); setPaymentStatus(''); }} style={s.reviewEditButton}>
-                    <Text style={s.reviewEditText}>Edit request</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" onPress={cancelRequest} style={s.cancelButton}><Text style={s.cancelText}>Cancel request</Text></Pressable>
-                </ScrollView>
-              </>
-            ) : (
-              <>
-                <View style={s.sheetHeader}>
-                  <View style={s.sheetTitleBlock}><Text style={s.modalTitle}>Review sample request</Text><Text style={s.modalSubtitle}>This preview does not submit a request or payment.</Text></View>
+                  <View style={s.sheetTitleBlock}><Text style={s.modalTitle}>Review request</Text><Text style={s.modalSubtitle}>Check the details before submitting.</Text></View>
                   <Pressable accessibilityRole="button" accessibilityLabel="Close request form" onPress={closeRequest} style={s.closeButton}><Text style={s.closeText}>{'\u00D7'}</Text></Pressable>
                 </View>
                 <ScrollView contentContainerStyle={s.sheetContent} showsVerticalScrollIndicator={false}>
@@ -308,16 +359,20 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
                     <ReviewRow label="Contact number" value={resident.mobile.trim()} />
                     <ReviewRow label="Current address" value={resident.address.trim()} />
                     <ReviewRow label="Purpose" value={purpose} />
-                    <ReviewRow label="Fulfillment" value={fulfillment} />
-                    <ReviewRow label="Payment preference" value={paymentMethod || 'Not selected'} />
-                    <ReviewRow label="Requirements" value={selectedDocument?.requirements?.join(', ')} />
-                    <ReviewRow label="Processing time" value={selectedDocument?.processing} />
+                    <ReviewRow label="Physical copy" value="Mandatory · Barangay hall pickup" />
+                    {selectedDocument?.digitalAvailable ? <ReviewRow label="Digital copy" value={digitalCopy ? `Added · ${selectedDocument.digitalFee}` : 'Not selected'} /> : null}
+                    <ReviewRow label="Payment" value="Due only after Admin approval" />
+                    <ReviewRow label="Requirements" value={selectedDocument?.requirements?.map((requirement) => `${requirement.name}${requirement.required ? ' (required)' : ' (optional)'}`).join(', ') || 'No requirements configured'} />
+                    {selectedDocument?.requirements?.length ? <View style={s.reviewAttachments}>
+                      <Text style={s.reviewAttachmentTitle}>Attachments</Text>
+                      {selectedDocument.requirements.map((requirement) => attachments[requirement.id] ? <Text key={requirement.id} style={s.reviewAttachmentName}>{requirement.name}: {attachments[requirement.id].name}</Text> : null)}
+                    </View> : null}
+                    <ReviewRow label="Estimated processing time" value={selectedDocument?.processingTime || 'Not configured'} />
                     <View style={s.reviewDivider} />
-                    <ReviewRow label="Sample fee" value={selectedDocument?.fee} emphasis />
+                    <ReviewRow label="Fee if approved" value={formatPeso(selectedTotalFeeCents/100)} emphasis />
                   </View>
-                  <Text style={s.modalHint}>This is a review preview. No request has been sent and the sample fee and processing estimate must be confirmed with the barangay office.</Text>
-                  <Pressable accessibilityRole="button" onPress={() => setPaymentReviewOpen(true)} style={s.modalButton}><Text style={s.modalButtonText}>Review Payment</Text></Pressable>
-                  <Pressable accessibilityRole="button" onPress={submitRequest} style={s.reviewEditButton}><Text style={s.reviewEditText}>Submit Request</Text></Pressable>
+                  <Text style={s.modalHint}>Submitting this request does not collect payment. If approved, payment methods and the applicable fee will appear in My Requests.</Text>
+                  <Pressable accessibilityRole="button" disabled={submitting} onPress={submitRequest} style={[s.reviewEditButton, submitting && s.disabledButton]}>{submitting ? <ActivityIndicator color={C.blue} /> : <Text style={s.reviewEditText}>Submit Request</Text>}</Pressable>
                   <Pressable accessibilityRole="button" onPress={() => setReviewOpen(false)} style={s.reviewEditButton}><Text style={s.reviewEditText}>Edit request</Text></Pressable>
                   <Pressable accessibilityRole="button" onPress={cancelRequest} style={s.cancelButton}><Text style={s.cancelText}>Cancel request</Text></Pressable>
                 </ScrollView>
@@ -330,22 +385,57 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
                 </View>
                 <ScrollView contentContainerStyle={s.sheetContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                   <View style={s.selectedDocument}>
-                    <View style={s.selectedIconBox}><Text style={s.selectedIcon}>{selectedDocument?.icon}</Text></View>
-                    <View style={s.selectedCopy}><Text style={s.selectedName}>{selectedDocument?.name}</Text><Text style={s.processing}>{selectedDocument?.processing}</Text></View>
+                    <View style={s.selectedCopy}>
+                      <Text style={s.selectedName}>{selectedDocument?.name}</Text>
+                      {selectedDocument?.description ? <Text style={s.selectedDescription}>{selectedDocument.description}</Text> : null}
+                      <View style={s.processingEstimate}>
+                        <Text style={s.processingLabel}>Estimated processing time</Text>
+                        <Text style={s.processing}>{selectedDocument?.processingTime || 'Not configured'}</Text>
+                      </View>
+                    </View>
                   </View>
 
                   <View style={s.requirementsNotice}>
-                    <Text style={s.requirementsTitle}>Before applying</Text>
-                    <Text style={s.requirementsText}>Sample requirements for {selectedDocument?.name}:</Text>
-                    {selectedDocument?.requirements?.map((requirement) => <Text key={requirement} style={s.requirementItem}>• {requirement}</Text>)}
-                    <Text style={s.requirementsFootnote}>Requirements, fees, and processing times are examples. Confirm them with the barangay office.</Text>
+                    <Text style={s.requirementsTitle}>Requirements</Text>
+                    {selectedDocument?.requirements?.length ? selectedDocument.requirements.map((requirement, index) => <View key={requirement.id} style={[s.requirementRow, index === selectedDocument.requirements.length - 1 && s.requirementRowLast]}>
+                      <View style={s.requirementCopy}>
+                        <Text style={s.requirementName}>{requirement.name}</Text>
+                        {requirement.instructions ? <Text style={s.requirementInstructions}>{requirement.instructions}</Text> : null}
+                      </View>
+                      <Text style={[s.requirementBadge, requirement.required ? s.requirementBadgeRequired : s.requirementBadgeOptional]}>{requirement.required ? 'Required' : 'Optional'}</Text>
+                    </View>) : <Text style={s.requirementsEmpty}>No requirements are configured for this document.</Text>}
                   </View>
 
+                  {selectedDocument?.requirements?.length ? <View style={s.uploadSection}>
+                    <Text style={s.uploadSectionTitle}>Required and supporting files</Text>
+                    <Text style={s.uploadSectionHint}>Upload the files required for this document. Accepted file types and size limits are shown for each item.</Text>
+                    {selectedDocument.requirements.map((requirement) => {
+                      const selected = attachments[requirement.id];
+                      const label = requirement.name.toLowerCase().includes('government-issued id')
+                        ? 'Upload Valid Government-Issued ID'
+                        : requirement.name.toLowerCase().includes('supporting') || requirement.name.toLowerCase().includes('brief request details')
+                          ? 'Additional Supporting Documents'
+                          : `Upload ${requirement.name}`;
+                      return <View key={requirement.id} style={s.uploadField}>
+                        <Text style={s.formLabel}>{label}{requirement.required ? ' *' : ' (optional)'}</Text>
+                        <Text style={s.uploadInstruction}>{requirement.instructions ? `${requirement.instructions} ` : ''}Accepted: {requirement.allowedFormats.map((type) => type === 'application/pdf' ? 'PDF' : type === 'image/png' ? 'PNG' : 'JPG/JPEG').join(', ')} · Max {(requirement.maxFileSizeBytes / (1024 * 1024)).toFixed(0)} MB.</Text>
+                        {selected ? <View style={s.selectedFileRow}>
+                          <Text numberOfLines={2} style={s.selectedFileName}>{selected.name}</Text>
+                          <Pressable accessibilityRole="button" onPress={() => setAttachments((current) => { const next = { ...current }; delete next[requirement.id]; return next; })} style={s.removeFileButton}><Text style={s.removeFileText}>Remove</Text></Pressable>
+                        </View> : null}
+                        <Pressable accessibilityRole="button" disabled={attachmentBusy !== null} onPress={() => pickRequirementFile(requirement)} style={[s.uploadButton, attachmentBusy === requirement.id && s.disabledButton]}>
+                          {attachmentBusy === requirement.id ? <ActivityIndicator color={C.blue} /> : <Text style={s.uploadButtonText}>{selected ? 'Replace file' : 'Choose file'}</Text>}
+                        </Pressable>
+                        {formErrors[`attachment-${requirement.id}`] ? <Text style={s.fieldError}>{formErrors[`attachment-${requirement.id}`]}</Text> : null}
+                      </View>;
+                    })}
+                  </View> : null}
+
                   <Text style={[s.formLabel, s.residentSectionTitle]}>Resident information</Text>
-                  <Text style={s.residentSectionHint}>Enter the details of the person requesting this document.</Text>
-                  <RequestField label="Full name *" value={resident.fullName} onChangeText={(value) => updateResident('fullName', value)} placeholder="First, middle, and last name" error={formErrors.fullName} />
-                  <RequestField label="Mobile number *" value={resident.mobile} onChangeText={(value) => updateResident('mobile', value)} placeholder="09XX XXX XXXX" keyboardType="phone-pad" error={formErrors.mobile} />
-                  <RequestField label="Current address *" value={resident.address} onChangeText={(value) => updateResident('address', value)} placeholder="House no., street, barangay, municipality" error={formErrors.address} />
+                  <Text style={s.residentSectionHint}>These details come from your verified resident account.</Text>
+                  <RequestField label="Verified resident name" value={resident.fullName} onChangeText={(value) => updateResident('fullName', value)} placeholder="Name from verified profile" error={formErrors.fullName} />
+                  <RequestField label="Verified mobile number" value={resident.mobile} onChangeText={(value) => updateResident('mobile', value)} placeholder="Mobile number from verified profile" keyboardType="phone-pad" error={formErrors.mobile} />
+                  <RequestField label="Verified address" value={resident.address} onChangeText={(value) => updateResident('address', value)} placeholder="Address from verified profile" error={formErrors.address} />
 
                   <Text style={s.formLabel}>Purpose</Text>
                   <Pressable accessibilityRole="button" accessibilityLabel={`Purpose: ${purpose}`} onPress={() => setPurposeOpen((open) => !open)} style={s.dropdown}>
@@ -353,27 +443,23 @@ export default function RequestDocumentsScreen({ onBack, onNavigate }) {
                   </Pressable>
                   {purposeOpen && <View style={s.purposeOptions}>{PURPOSES.map((option) => <Pressable key={option} accessibilityRole="button" onPress={() => { setPurpose(option); setPurposeOpen(false); }} style={s.purposeOption}><Text style={[s.purposeOptionText, purpose === option && s.purposeOptionSelected]}>{option}</Text>{purpose === option && <Text style={s.optionCheck}>{'\u2713'}</Text>}</Pressable>)}</View>}
 
-                  <Text style={[s.formLabel, s.fulfillmentLabel]}>Fulfillment</Text>
-                  <View style={s.fulfillmentRow}>{FULFILLMENT_OPTIONS.map((option) => {
-                    const selected = fulfillment === option.name;
-                    return <Pressable key={option.name} accessibilityRole="radio" accessibilityState={{ checked: selected }} onPress={() => setFulfillment(option.name)} style={[s.fulfillmentCard, selected && s.optionSelectedCard]}>
-                      <Text style={[s.fulfillmentIcon, !selected && s.unselectedIcon]}>{option.icon}</Text><View style={[s.radio, s.fulfillmentRadio, selected && s.radioSelected]}>{selected && <View style={s.radioDot} />}</View>
-                      <Text style={s.fulfillmentName}>{option.name}</Text><Text style={s.optionDetail}>{option.detail}</Text>
-                    </Pressable>;
-                  })}</View>
-
-                  <Text style={[s.formLabel, s.paymentLabel]}>Payment preference (optional)</Text>
-                  {PAYMENT_OPTIONS.map((option) => {
-                    const selected = paymentMethod === option.name;
-                    return <Pressable key={option.name} accessibilityRole="radio" accessibilityState={{ checked: selected }} onPress={() => setPaymentMethod(option.name)} style={[s.paymentCard, selected && s.optionSelectedCard]}>
-                      <View style={[s.radio, selected && s.radioSelected]}>{selected && <View style={s.radioDot} />}</View><Text style={s.paymentName}>{option.name}</Text><Text style={s.paymentDetail}>{option.detail}</Text>
-                    </Pressable>;
-                  })}
+                  <Text style={[s.formLabel, s.fulfillmentLabel]}>Order options</Text>
+                  <View style={s.cashMethodCard}><Text style={s.paymentName}>Physical copy · Mandatory</Text><Text style={s.paymentDetail}>Collect your printed document at the barangay hall.</Text></View>
+                  {selectedDocument?.digitalAvailable ? (
+                    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: digitalCopy }} onPress={() => setDigitalCopy((value) => !value)} style={[s.cashMethodCard, digitalCopy && s.optionSelectedCard]}>
+                      <Text style={s.paymentName}>☐  Add digital copy · {selectedDocument.digitalFee}</Text><Text style={s.paymentDetail}>Optional PDF copy. Extra charge is shown in the total before confirmation.</Text>
+                    </Pressable>
+                  ) : null}
 
                   <View style={s.totalDivider} />
-                  <View style={s.totalRow}><View><Text style={s.totalTitle}>Sample fee</Text><Text style={s.totalCaption}>Illustration only · Confirm locally</Text></View><Text style={s.totalAmount}>{selectedDocument?.fee}</Text></View>
-                  <Text style={s.paymentNotice}>Payment options are a visual preview only. No e-wallet or card payment is connected.</Text>
-                  <Text style={s.processingNotice}>{selectedDocument?.processing}. This is a sample estimate, not a guaranteed timeframe.</Text>
+                  <View style={s.paymentSummary}>
+                    <ReviewRow label="Selected document" value={selectedDocument?.name} />
+                    <ReviewRow label="Fee if approved" value={formatPeso(selectedTotalFeeCents/100)} />
+                    <View style={s.reviewDivider} />
+                    <ReviewRow label="Payment due now" value={formatPeso(0)} emphasis />
+                  </View>
+                  <Text style={s.totalCaption}>Payment is requested only after Admin approval.</Text>
+                  <Text style={s.processingNotice}>Estimated processing time: {selectedDocument?.processingTime || 'not configured'}.</Text>
                   <Pressable accessibilityRole="button" onPress={reviewRequest} style={s.proceedButton}><Text style={s.proceedText}>Review Request</Text></Pressable>
                   <Pressable accessibilityRole="button" onPress={cancelRequest} style={s.cancelButton}><Text style={s.cancelText}>Cancel request</Text></Pressable>
                 </ScrollView>
@@ -421,20 +507,42 @@ const s = StyleSheet.create({
   requestButton: { ...BUTTON_CONTAINER, minWidth: 132, height: 44, borderRadius: 9, backgroundColor: C.blue, paddingHorizontal: 14 },
   requestButtonText: { ...BUTTON_LABEL, color: C.white, fontSize: 14, fontWeight: '600' },
   emptyState: { alignItems: 'center', paddingVertical: 35 },
+  catalogLoading: { marginTop: 24, marginBottom: 16 },
+  catalogRetry: { padding: 12, marginTop: 5 },
+  catalogRetryText: { color: C.blue, fontSize: 13, fontWeight: '700' },
   emptyTitle: { color: C.navy, fontSize: 17, fontWeight: '700' },
   emptyText: { color: C.muted, fontSize: 14, marginTop: 5 },
-  requirementsNotice: { backgroundColor: C.bg, borderLeftWidth: 3, borderLeftColor: C.gold, padding: 12, marginBottom: 16 },
-  requirementsTitle: { color: C.navy, fontSize: 14, fontWeight: '700' },
-  requirementsText: { color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
-  requirementItem: { color: C.navy, fontSize: 12, lineHeight: 18, marginTop: 3 },
-  requirementsFootnote: { color: C.muted, fontSize: 11, lineHeight: 16, marginTop: 7 },
+  requirementsNotice: { backgroundColor: C.white, borderWidth: 1, borderColor: C.border, borderRadius: 9, padding: 13, marginBottom: 15 },
+  requirementsTitle: { color: C.navy, fontSize: 15, fontWeight: '700', marginBottom: 3 },
+  requirementRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: C.border },
+  requirementRowLast: { borderBottomWidth: 0, paddingBottom: 2 },
+  requirementCopy: { flex: 1, minWidth: 0 },
+  requirementName: { color: C.navy, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  requirementInstructions: { color: C.muted, fontSize: 11, lineHeight: 15, marginTop: 2 },
+  requirementBadge: { fontSize: 10, lineHeight: 14, fontWeight: '700', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 10, overflow: 'hidden' },
+  requirementBadgeRequired: { color: C.blue, backgroundColor: C.iconBg },
+  requirementBadgeOptional: { color: C.muted, backgroundColor: C.bg },
+  requirementsEmpty: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 4 },
+  uploadSection: { borderWidth: 1, borderColor: C.border, borderRadius: 9, padding: 12, marginBottom: 15, backgroundColor: C.white },
+  uploadSectionTitle: { color: C.navy, fontSize: 14, fontWeight: '700' },
+  uploadSectionHint: { color: C.muted, fontSize: 11, lineHeight: 16, marginTop: 4, marginBottom: 5 },
+  uploadField: { marginTop: 10 },
+  uploadInstruction: { color: C.muted, fontSize: 11, lineHeight: 16, marginTop: -3, marginBottom: 7 },
+  selectedFileRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, backgroundColor: C.iconBg, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 7 },
+  selectedFileName: { color: C.navy, fontSize: 12, flex: 1 },
+  removeFileButton: { padding: 5 },
+  removeFileText: { color: '#8A3B32', fontSize: 12, fontWeight: '700' },
+  uploadButton: { minHeight: 42, borderWidth: 1, borderStyle: 'dashed', borderColor: C.blue, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, backgroundColor: '#F8FAF7' },
+  uploadButtonText: { color: C.blue, fontSize: 13, fontWeight: '700' },
+  reviewAttachments: { paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: C.border },
+  reviewAttachmentTitle: { color: C.muted, fontSize: 12, fontWeight: '600' },
+  reviewAttachmentName: { color: C.navy, fontSize: 13, marginTop: 4 },
   residentSectionTitle: { marginTop: 0 },
   residentSectionHint: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: -3, marginBottom: 6 },
   residentField: { marginBottom: 10 },
   residentInput: { minHeight: 48, borderWidth: 1, borderColor: C.border, borderRadius: 7, backgroundColor: C.white, paddingHorizontal: 12, color: C.navy, fontSize: 14 },
   inputError: { borderColor: '#8A3B32' },
   fieldError: { color: '#8A3B32', fontSize: 12, lineHeight: 16, marginTop: 4 },
-  paymentNotice: { color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 3, marginBottom: 12 },
   processingNotice: { color: C.muted, fontSize: 12, lineHeight: 17, marginBottom: 12 },
   paymentDocument: { backgroundColor: C.iconBg, padding: 13, marginBottom: 14 },
   paymentDocumentLabel: { color: C.muted, fontSize: 11 },
@@ -443,18 +551,8 @@ const s = StyleSheet.create({
   paymentSectionTitle: { color: C.navy, fontSize: 14, fontWeight: '700', marginTop: 18 },
   paymentSelectedMethod: { color: C.blue, fontSize: 16, fontWeight: '700', marginTop: 5 },
   paymentMethodHelp: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 4 },
-  paymentNoticeBox: { backgroundColor: '#F2EBD8', borderLeftWidth: 3, borderLeftColor: C.gold, padding: 12, marginTop: 16 },
-  paymentNoticeTitle: { color: C.navy, fontSize: 13, fontWeight: '700' },
-  paymentNoticeBody: { color: C.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
-  paymentStatusNotice: { backgroundColor: '#F5E8E4', borderLeftWidth: 3, borderLeftColor: '#8A3B32', padding: 12, marginTop: 16 },
-  paymentStatusTitle: { color: '#8A3B32', fontSize: 13, fontWeight: '700' },
-  paymentStatusText: { color: C.navy, fontSize: 12, lineHeight: 18, marginTop: 4 },
-  bottomBar: { minHeight: 82, paddingHorizontal: 12, paddingTop: 8, paddingBottom: Platform.OS === 'android' ? 26 : 8, flexDirection: 'row', backgroundColor: C.white, borderTopWidth: 1, borderColor: '#E7ECF2' },
-  tab: { flex: 1, minWidth: 0, flexShrink: 1, borderRadius: 6, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  activeTab: { backgroundColor: C.active },
-  tabIcon: { color: C.inactive, fontSize: 23, lineHeight: 27 },
-  tabLabel: { color: C.inactive, fontSize: 12 },
-  activeTabText: { color: C.blue, fontWeight: '700' },
+  cashMethodCard: { borderWidth: 1, borderColor: C.border, backgroundColor: C.white, padding: 13, marginBottom: 8 },
+  disabledButton: { opacity: 0.65 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(25, 40, 65, 0.50)', justifyContent: 'flex-end' },
   sheet: { width: '100%', maxHeight: '92%', backgroundColor: C.white, borderTopLeftRadius: 12, borderTopRightRadius: 12, paddingTop: 10, paddingBottom: 16, overflow: 'hidden' },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#E2E8F0', alignSelf: 'center', marginBottom: 13 },
@@ -465,12 +563,15 @@ const s = StyleSheet.create({
   closeButton: { ...BUTTON_CONTAINER, width: 44, height: 44, borderRadius: 7, backgroundColor: C.bg, marginLeft: 10 },
   closeText: { color: C.muted, fontSize: 25, lineHeight: 29 },
   sheetContent: { paddingHorizontal: 24, paddingBottom: 22 },
-  selectedDocument: { minHeight: 66, borderRadius: 7, backgroundColor: C.iconBg, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, marginBottom: 18 },
-  selectedIconBox: { width: 28, alignItems: 'center', marginRight: 10 },
+  selectedDocument: { borderRadius: 9, backgroundColor: C.iconBg, flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 14, paddingVertical: 12, marginBottom: 15 },
+  selectedIconBox: { width: 28, alignItems: 'center', marginRight: 10, marginTop: 2 },
   selectedIcon: { color: C.blue, fontSize: 20 },
   selectedCopy: { flex: 1 },
-  selectedName: { color: C.blue, fontSize: 16, lineHeight: 20, fontWeight: '700' },
-  processing: { color: C.muted, fontSize: 12, marginTop: 2 },
+  selectedName: { color: C.blue, fontSize: 17, lineHeight: 22, fontWeight: '700' },
+  selectedDescription: { color: C.muted, fontSize: 12, lineHeight: 17, marginTop: 2 },
+  processingEstimate: { marginTop: 8 },
+  processingLabel: { color: C.muted, fontSize: 10, lineHeight: 14, fontWeight: '700' },
+  processing: { color: C.navy, fontSize: 12, lineHeight: 17, fontWeight: '600', marginTop: 1 },
   formLabel: { color: C.navy, fontSize: 15, fontWeight: '700', marginBottom: 8 },
   dropdown: { height: 52, borderWidth: 1, borderColor: C.border, borderRadius: 7, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   dropdownValue: { color: C.navy, fontSize: 15 },
@@ -480,21 +581,13 @@ const s = StyleSheet.create({
   purposeOptionText: { color: C.navy, fontSize: 14 },
   purposeOptionSelected: { color: C.blue, fontWeight: '700' },
   optionCheck: { color: C.blue, fontSize: 17, fontWeight: '700' },
-  fulfillmentLabel: { marginTop: 18 },
-  fulfillmentRow: { flexDirection: 'row', gap: 12 },
-  fulfillmentCard: { flex: 1, height: 110, borderWidth: 1, borderColor: C.border, borderRadius: 7, backgroundColor: C.white, padding: 11, justifyContent: 'flex-end' },
   optionSelectedCard: { backgroundColor: C.iconBg, borderWidth: 2, borderColor: C.blue },
-  fulfillmentIcon: { position: 'absolute', top: 12, left: 12, color: C.blue, fontSize: 19, fontWeight: '700' },
-  fulfillmentRadio: { position: 'absolute', top: 11, right: 11 },
-  unselectedIcon: { color: C.inactive },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: C.inactive, alignItems: 'center', justifyContent: 'center' },
   radioSelected: { borderColor: C.blue, borderWidth: 2 },
   radioDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.blue },
-  fulfillmentName: { color: C.navy, fontSize: 14, fontWeight: '700', marginTop: 8 },
-  optionDetail: { color: C.muted, fontSize: 12, marginTop: 3 },
   paymentLabel: { marginTop: 18 },
   paymentCard: { height: 58, borderWidth: 1, borderColor: C.border, borderRadius: 7, backgroundColor: C.white, marginBottom: 8, paddingHorizontal: 13, flexDirection: 'row', alignItems: 'center' },
-  paymentName: { color: C.navy, fontSize: 15, fontWeight: '600', marginLeft: 12, flex: 1 },
+  paymentName: { color: C.navy, fontSize: 15, fontWeight: '600' },
   paymentDetail: { color: C.muted, fontSize: 12 },
   totalDivider: { height: 1, backgroundColor: C.border, marginTop: 12, marginBottom: 11 },
   totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 11 },

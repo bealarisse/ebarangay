@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
-import { EVENT_REMINDER_OPTIONS, EVENT_TIME_ZONE, INITIAL_COMMUNITY_EVENTS } from '../data/communityEvents';
+import { EVENT_REMINDER_OPTIONS, EVENT_TIME_ZONE } from '../data/communityEvents';
+import { createAdminCommunityEvent, deleteAdminCommunityEvent, listAdminCommunityEvents, updateAdminCommunityEvent } from '../services/authApi';
 
 const C = {
   background: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35',
@@ -39,7 +40,7 @@ function timeValue(value) {
 }
 
 function formatTime(value) {
-  return value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function formatDate(value) {
@@ -51,19 +52,17 @@ function formatDate(value) {
 }
 
 function EventPreview({ event }) {
-  const date = event.date || 'Event date';
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(event.date) ? String(Number(event.date.slice(-2))) : '—';
-  const month = /^\d{4}-\d{2}-\d{2}$/.test(event.date) ? new Date(...event.date.split('-').map((v, i) => i === 1 ? Number(v) - 1 : Number(v))).toLocaleDateString('en-PH', { month: 'short' }).toUpperCase() : 'DATE';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(event.date) ? String(Number(event.date.slice(-2))) : '';
+  const month = /^\d{4}-\d{2}-\d{2}$/.test(event.date) ? new Date(...event.date.split('-').map((v, i) => i === 1 ? Number(v) - 1 : Number(v))).toLocaleDateString('en-PH', { month: 'short' }).toUpperCase() : '';
   return (
     <View style={styles.eventPreview}>
       <View style={styles.previewDateBlock}><Text style={styles.previewMonth}>{month}</Text><Text style={styles.previewDay}>{day}</Text></View>
       <View style={styles.previewCopy}>
-        <View style={styles.categoryTag}><Text style={styles.categoryTagText}>{event.category || 'Event category'}</Text></View>
-        <Text style={styles.previewTitle}>{event.title || 'Event title'}</Text>
-        <Text style={styles.previewMeta}>{event.time || 'Event time'} · {event.location || 'Event location'}</Text>
-        <Text style={styles.previewDescription}>{event.description || 'Event description appears here.'}</Text>
+        <View style={styles.categoryTag}><Text style={styles.categoryTagText}>{event.category || ''}</Text></View>
+        <Text style={styles.previewTitle}>{event.title}</Text>
+        <Text style={styles.previewMeta}>{event.time} · {event.location}</Text>
+        <Text style={styles.previewDescription}>{event.description}</Text>
         {event.reminderSettings?.enabled && event.reminderSettings.schedules.length ? <Text style={styles.previewReminder}>Reminders · {EVENT_REMINDER_OPTIONS.filter((item) => event.reminderSettings.schedules.includes(item.id)).map((item) => item.label).join(', ')}</Text> : null}
-        <Text style={styles.sampleLabel}>SAMPLE EVENT · NOT CONFIRMED</Text>
       </View>
       <Text accessibilityElementsHidden style={styles.chevron}>›</Text>
     </View>
@@ -74,10 +73,9 @@ function ActionButton({ label, onPress, secondary = false, danger = false, style
   return <Pressable accessibilityRole="button" onPress={onPress} style={[styles.actionButton, secondary && styles.secondaryButton, danger && styles.dangerButton, style]}><Text style={[styles.actionButtonText, secondary && styles.secondaryButtonText, danger && styles.dangerButtonText]}>{label}</Text></Pressable>;
 }
 
-export default function AdminCommunityCalendarScreen({ onBack, embedded = false, eventData, onEventsChange, onEventChangeNotice }) {
-  const [localEvents, setLocalEvents] = useState(INITIAL_COMMUNITY_EVENTS);
-  const events = eventData || localEvents;
-  const updateEvents = onEventsChange || setLocalEvents;
+export default function AdminCommunityCalendarScreen({ onBack, embedded = false, eventData, onEventsChange, onEventChangeNotice, token }) {
+  const events = useMemo(() => Array.isArray(eventData) ? eventData : [], [eventData]);
+
   const [filter, setFilter] = useState('All');
   const [formOpen, setFormOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -86,6 +84,37 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
   const [form, setForm] = useState(EMPTY_EVENT);
   const [errors, setErrors] = useState({});
   const [pickerMode, setPickerMode] = useState(null);
+  const [loading,setLoading]=useState(true);
+  const [loadError,setLoadError]=useState('');
+  const [saving, setSaving] = useState(false);
+  const loadEvents = async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      if (!token) throw new Error('Sign in again to manage events.');
+      const result = await listAdminCommunityEvents(token);
+      onEventsChange?.(Array.isArray(result.events) ? result.events : []);
+      return true;
+    } catch (error) {
+      setLoadError(error.message || 'Unable to load events.');
+      return false;
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => {
+    let active = true;
+    if (!token) {
+      Promise.resolve().then(() => { if (active) { setLoadError('Sign in again to manage events.'); setLoading(false); } });
+      return () => { active = false; };
+    }
+    listAdminCommunityEvents(token).then((result) => {
+      if (active) onEventsChange?.(Array.isArray(result.events) ? result.events : []);
+    }).catch((error) => {
+      if (active) setLoadError(error.message || 'Unable to load events.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [token, onEventsChange]);
 
   const visibleEvents = useMemo(() => events
     .filter((event) => filter === 'All' || event.status === filter)
@@ -155,41 +184,43 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
     return Object.keys(next).length === 0;
   };
 
-  const save = (status = 'Active') => {
+  const save = async (status = 'Active') => {
+    if (saving) return;
     if (!validate()) return;
-    const eventId = editingId || `local-event-${Date.now()}`;
     const previousStatus = editingId ? events.find((event) => event.id === editingId)?.status : null;
-    const updated = { ...form, id: eventId, title: form.title.trim(), description: form.description.trim(), date: form.date.trim(), time: form.time.trim(), location: form.location.trim(), timeZone: EVENT_TIME_ZONE, reminderSettings: { enabled: Boolean(form.reminderSettings.enabled), schedules: [...form.reminderSettings.schedules] }, status: previousStatus || status };
-    updateEvents((current) => editingId
-      ? current.map((event) => event.id === editingId ? { ...event, ...updated } : event)
-      : [updated, ...current]);
-    if (editingId) onEventChangeNotice?.(updated, 'updated');
-    setFormOpen(false);
-    setPreviewOpen(false);
-    setEditingId(null);
-    setForm(EMPTY_EVENT);
-    setErrors({});
+    const updated = { ...form, title: form.title.trim(), description: form.description.trim(), date: form.date.trim(), time: form.time.trim(), location: form.location.trim(), timeZone: EVENT_TIME_ZONE, reminderSettings: { enabled: Boolean(form.reminderSettings.enabled), schedules: [...form.reminderSettings.schedules] }, status: previousStatus || status };
+    let savedEvent;
+    setSaving(true);
+    try {
+      const result = editingId
+        ? await updateAdminCommunityEvent(token, editingId, updated)
+        : await createAdminCommunityEvent(token, updated);
+      if (!result?.event?.id) throw new Error('The server did not confirm that the event was saved. Refresh the event list and try again.');
+      savedEvent = result.event;
+    } catch (error) {
+      Alert.alert('Unable to save event', error.message || 'Please try again.');
+      setSaving(false);
+      return;
+    }
+    const listReloaded = await loadEvents();
+    setSaving(false);
+    if (!listReloaded) {
+      Alert.alert('Event saved; list refresh failed', 'The server saved the event, but the list could not be refreshed. ' + (loadError || 'Refresh the list to confirm it appears.'));
+      return;
+    }
+    try {
+      if (editingId) onEventChangeNotice?.(savedEvent, 'updated');
+    } catch {
+      Alert.alert('Event saved', 'The event was saved, but a follow-up update could not be completed.');
+    }
+    setFormOpen(false);setPreviewOpen(false);setEditingId(null);setForm(EMPTY_EVENT);setErrors({});
     Alert.alert(editingId ? 'Event updated' : 'Event saved', editingId ? 'The calendar event and its reminder settings have been updated.' : 'The event and its reminder settings have been saved.');
   };
-
-  const archiveEvent = (event) => updateEvents((current) => current.map((item) => item.id === event.id ? { ...item, status: item.status === 'Archived' ? 'Active' : 'Archived' } : item));
-  const restoreCancelledEvent = (event) => {
-    const restored = { ...event, status: 'Active', cancelledAt: null };
-    updateEvents((current) => current.map((item) => item.id === event.id ? restored : item));
-    onEventChangeNotice?.(restored, 'updated');
-  };
-  const cancelEvent = (event) => Alert.alert('Cancel this event?', 'A cancellation notice can be delivered only on this device in the current local preview.', [
-    { text: 'Keep event', style: 'cancel' },
-    { text: 'Cancel event', style: 'destructive', onPress: () => {
-      const cancelled = { ...event, status: 'Cancelled', cancelledAt: new Date().toISOString() };
-      updateEvents((current) => current.map((item) => item.id === event.id ? cancelled : item));
-      onEventChangeNotice?.(cancelled, 'cancelled');
-    } },
-  ]);
-  const deleteEvent = (event) => Alert.alert('Delete sample event?', 'This removes the event from this local preview only. No backend record will be changed.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: () => updateEvents((current) => current.filter((item) => item.id !== event.id)) },
-  ]);
+  const setEventStatus=async(event,status,cancelledAt=null)=>{try{const result=await updateAdminCommunityEvent(token,event.id,{...event,status,cancelledAt});await loadEvents();onEventChangeNotice?.(result.event,status==='Cancelled'?'cancelled':'updated');}catch(error){Alert.alert('Unable to update event',error.message||'Please try again.');}};
+  const archiveEvent=(event)=>setEventStatus(event,event.status==='Archived'?'Active':'Archived');
+  const restoreCancelledEvent=(event)=>setEventStatus(event,'Active',null);
+  const cancelEvent=(event)=>Alert.alert('Cancel this event?','This will mark the event as cancelled.',[{text:'Keep event',style:'cancel'},{text:'Cancel event',style:'destructive',onPress:()=>setEventStatus(event,'Cancelled',new Date().toISOString())}]);
+  const deleteEvent=(event)=>Alert.alert('Delete event?','This event will be removed.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{try{await deleteAdminCommunityEvent(token,event.id);await loadEvents();}catch(error){Alert.alert('Unable to delete event',error.message||'Please try again.');}}}]);
   const toggleReminderSchedule = (scheduleId) => {
     const current = form.reminderSettings.schedules;
     updateField('reminderSettings', { ...form.reminderSettings, schedules: current.includes(scheduleId) ? current.filter((item) => item !== scheduleId) : [...current, scheduleId] });
@@ -199,9 +230,9 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="dark-content" backgroundColor={C.background} />
-      {embedded ? <View style={styles.embeddedHeader}><Text style={styles.headerTitle}>Community calendar</Text><Text style={styles.headerSubtitle}>Admin preview · Indang, Cavite</Text></View> : <View style={styles.header}>
+      {embedded ? <View style={styles.embeddedHeader}><View><Text style={styles.headerTitle}>Community calendar</Text><Text style={styles.headerSubtitle}>Indang, Cavite</Text></View><ActionButton label={loading?'Loading':'Refresh'} secondary onPress={loadEvents} /></View> : <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to admin dashboard" onPress={onBack} style={styles.backButton}><Text style={styles.backArrow}>‹</Text></Pressable>
-        <View style={styles.headerCopy}><Text style={styles.headerTitle}>Community calendar</Text><Text style={styles.headerSubtitle}>Admin preview · Indang, Cavite</Text></View>
+        <View style={styles.headerCopy}><Text style={styles.headerTitle}>Community calendar</Text><Text style={styles.headerSubtitle}>Indang, Cavite</Text></View><ActionButton label={loading?'Loading':'Refresh'} secondary onPress={loadEvents} />
       </View>}
 
       <View style={styles.toolbar}><Text style={styles.sectionTitle}>Manage events</Text><ActionButton label="+ Add event" onPress={openCreate} /></View>
@@ -210,12 +241,12 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
       </View>
 
       <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles.resultCount}>{visibleEvents.length} sample {visibleEvents.length === 1 ? 'event' : 'events'}</Text>
-        {visibleEvents.length ? visibleEvents.map((event) => (
+        {loading ? <Text style={styles.resultCount}>Loading events…</Text> : loadError ? <View style={styles.emptyState}><Text style={styles.emptyTitle}>Unable to load events</Text><Text style={styles.emptyText}>{loadError}</Text><ActionButton label="Retry" onPress={loadEvents} /></View> : <Text style={styles.resultCount}>{visibleEvents.length} {visibleEvents.length === 1 ? 'event' : 'events'}</Text>}
+        {!loading && !loadError && visibleEvents.length ? visibleEvents.map((event) => (
           <View key={event.id} style={[styles.listEvent, event.status === 'Archived' && styles.archivedEvent, event.status === 'Cancelled' && styles.cancelledEvent]}>
             <View style={styles.listDateBlock}><Text style={styles.listMonth}>{new Date(...event.date.split('-').map((part, index) => index === 1 ? Number(part) - 1 : Number(part))).toLocaleDateString('en-PH', { month: 'short' }).toUpperCase()}</Text><Text style={styles.listDay}>{Number(event.date.slice(-2))}</Text></View>
             <View style={styles.listEventCopy}>
-              <View style={styles.listEventTop}><View style={styles.categoryTag}><Text style={styles.categoryTagText}>{event.category}</Text></View><Text style={styles.eventState}>{event.status === 'Archived' || event.status === 'Cancelled' ? event.status : 'SAMPLE'}</Text></View>
+              <View style={styles.listEventTop}><View style={styles.categoryTag}><Text style={styles.categoryTagText}>{event.category}</Text></View><Text style={styles.eventState}>{event.status}</Text></View>
               <Text style={styles.eventTitle}>{event.title}</Text>
               <Text style={styles.eventMeta}>{formatDate(event.date)} · {event.time}</Text>
               <Text numberOfLines={1} style={styles.eventMeta}>{event.location}</Text>
@@ -223,14 +254,14 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
               <View style={styles.eventActions}><ActionButton label="Preview" secondary onPress={() => { setForm({ ...EMPTY_EVENT, ...event, reminderSettings: { enabled: Boolean(event.reminderSettings?.enabled), schedules: event.reminderSettings?.schedules || [] } }); setPreviewFromForm(false); setPreviewOpen(true); }} /><ActionButton label="Edit" secondary onPress={() => openEdit(event)} />{event.status === 'Cancelled' ? <ActionButton label="Restore" secondary onPress={() => restoreCancelledEvent(event)} /> : <><ActionButton label={event.status === 'Archived' ? 'Restore' : 'Archive'} secondary onPress={() => archiveEvent(event)} />{event.status !== 'Archived' ? <ActionButton label="Cancel event" danger secondary onPress={() => cancelEvent(event)} /> : null}</>}<ActionButton label="Delete" danger secondary onPress={() => deleteEvent(event)} /></View>
             </View>
           </View>
-        )) : <View style={styles.emptyState}><Text style={styles.emptyTitle}>No sample events</Text><Text style={styles.emptyText}>Add an event or select another status filter.</Text></View>}
+        )) : !loading && !loadError ? <View style={styles.emptyState}><Text style={styles.emptyTitle}>No events found</Text><Text style={styles.emptyText}>Add an event or select another status filter.</Text></View> : null}
       </ScrollView>
 
       <Modal visible={formOpen} animationType="slide" statusBarTranslucent={false} navigationBarTranslucent={false} onRequestClose={closeForm}>
         <KeyboardAvoidingView style={styles.modalScreen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.modalHeader}><View style={styles.headerSpacer} /><Text style={styles.modalTitle}>{editingId ? 'Edit event' : 'Add event'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Cancel and close event form" onPress={closeForm} style={styles.closeModalButton}><Text style={styles.closeModalText}>×</Text></Pressable></View>
           <ScrollView contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-            <View style={styles.formNotice}><Text style={styles.formNoticeText}>Complete the event details to update the calendar preview.</Text></View>
+            <View style={styles.formNotice}><Text style={styles.formNoticeText}>Complete the event details to continue.</Text></View>
             <Text style={styles.label}>Event Title *</Text>
             <TextInput accessibilityLabel="Event title" value={form.title} onChangeText={(value) => updateField('title', value)} placeholder="Enter event title" placeholderTextColor={C.muted} maxLength={100} returnKeyType="next" style={styles.input} />{fieldError('title')}
             <Text style={styles.label}>Description *</Text>
@@ -268,7 +299,7 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
           <View style={styles.formFooter}>
             <ActionButton label="Cancel" secondary onPress={closeForm} style={styles.footerButton} />
             <ActionButton label="Full Preview" secondary onPress={() => { if (validate()) { setPickerMode(null); setPreviewFromForm(true); setPreviewOpen(true); } }} style={styles.footerButton} />
-            <ActionButton label="Save Event" onPress={() => save('Active')} style={styles.footerButton} />
+            <ActionButton label={saving ? 'Saving…' : 'Save Event'} onPress={() => save('Active')} style={styles.footerButton} />
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -280,12 +311,12 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
             <Text style={styles.previewHint}>Resident Community Calendar</Text>
             <EventPreview event={form} />
             <Text style={styles.previewDescriptionFull}>{form.description}</Text>
-            <Text style={styles.previewLocationLabel}>Location</Text><Text style={styles.previewLocation}>{form.location || 'Event location'}</Text>
+            <Text style={styles.previewLocationLabel}>Location</Text><Text style={styles.previewLocation}>{form.location}</Text>
           </ScrollView>
           <View style={styles.formFooter}>
             {previewFromForm ? <>
               <ActionButton label="Back to edit" secondary onPress={() => setPreviewOpen(false)} style={styles.footerButton} />
-              <ActionButton label="Save Event" onPress={() => save('Active')} style={styles.footerButton} />
+              <ActionButton label={saving ? 'Saving…' : 'Save Event'} onPress={() => save('Active')} style={styles.footerButton} />
             </> : <ActionButton label="Close preview" secondary onPress={() => setPreviewOpen(false)} style={styles.footerButton} />}
           </View>
         </View>
@@ -297,7 +328,7 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.background },
   header: { minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, backgroundColor: C.white, borderBottomWidth: 1, borderBottomColor: C.border },
-  embeddedHeader: { minHeight: 64, justifyContent: 'center', paddingHorizontal: 18, backgroundColor: C.white, borderBottomWidth: 1, borderBottomColor: C.border },
+  embeddedHeader: { minHeight: 64, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, backgroundColor: C.white, borderBottomWidth: 1, borderBottomColor: C.border },
   backButton: { ...BUTTON_CONTAINER, width: 46, height: 46, marginRight: 10 },
   backArrow: { color: C.primary, fontSize: 34, lineHeight: 38 },
   headerCopy: { flex: 1 },
@@ -345,7 +376,7 @@ const styles = StyleSheet.create({
   closeModalButton: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
   closeModalText: { color: C.muted, fontSize: 27, lineHeight: 30 },
   formContent: { paddingHorizontal: 18, paddingTop: 15, paddingBottom: 22 },
-  formNotice: { backgroundColor: C.sage, borderLeftWidth: 3, borderLeftColor: C.gold, padding: 11, marginBottom: 7, borderRadius: 7 },
+  formNotice: { backgroundColor: C.sage, padding: 11, marginBottom: 7, borderRadius: 7 },
   formNoticeText: { color: C.text, fontSize: 11, lineHeight: 16 },
   label: { color: C.text, fontSize: 13, fontWeight: '700', marginTop: 14, marginBottom: 6 },
   input: { minHeight: 48, backgroundColor: C.white, borderWidth: 1, borderColor: C.border, borderRadius: 9, paddingHorizontal: 12, color: C.text, fontSize: 14 },
@@ -383,7 +414,6 @@ const styles = StyleSheet.create({
   previewMeta: { color: C.muted, fontSize: 10, lineHeight: 15, marginTop: 3 },
   previewDescription: { color: C.muted, fontSize: 10, lineHeight: 15, marginTop: 6 },
   previewReminder: { color: C.primary, fontSize: 10, lineHeight: 15, marginTop: 6, fontWeight: '600' },
-  sampleLabel: { color: '#806521', fontSize: 8, fontWeight: '700', marginTop: 8 },
   chevron: { color: C.primary, fontSize: 25, marginLeft: 5 },
   formFooter: { flexDirection: 'row', gap: 7, paddingHorizontal: 12, paddingTop: 10, paddingBottom: Platform.OS === 'ios' ? 20 : 12, borderTopWidth: 1, borderTopColor: C.border, backgroundColor: C.white },
   footerButton: { flex: 1, minWidth: 0, minHeight: 46, borderRadius: 9, paddingHorizontal: 6 },

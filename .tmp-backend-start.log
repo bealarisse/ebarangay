@@ -1,0 +1,58 @@
+e-Barangay auth API listening on port 3000 (build announcement-calendar-projection-v1)
+Development demo accounts are enabled.
+[document-request] received {
+  method: 'POST',
+  contentType: 'multipart/form-data',
+  contentLength: 521130
+}
+[document-request] payload parsed {
+  documentType: 'Barangay Clearance',
+  fields: {
+    residentNamePresent: true,
+    mobilePresent: true,
+    addressPresent: true,
+    purposePresent: true,
+    digitalCopyType: 'boolean'
+  },
+  attachmentCount: 2,
+  attachments: [
+    {
+      requirementId: 1,
+      mimeType: 'image/jpeg',
+      bytes: 260068,
+      filenamePresent: true
+    },
+    {
+      requirementId: 2,
+      mimeType: 'image/jpeg',
+      bytes: 260068,
+      filenamePresent: true
+    }
+  ]
+}
+[document-request] persisted { requestId: 4, attachmentCount: 2, status: 'Pending' }
+[document-request] received {
+  method: 'POST',
+  contentType: 'multipart/form-data',
+  contentLength: 260786
+}
+[document-request] payload parsed {
+  documentType: 'Indigency Certificate',
+  fields: {
+    residentNamePresent: true,
+    mobilePresent: true,
+    addressPresent: true,
+    purposePresent: true,
+    digitalCopyType: 'boolean'
+  },
+  attachmentCount: 1,
+  attachments: [
+    {
+      requirementId: 5,
+      mimeType: 'image/jpeg',
+      bytes: 260068,
+      filenamePresent: true
+    }
+  ]
+}
+[document-request] persisted { requestId: 5, attachmentCount: 1, status: 'Pending' }
