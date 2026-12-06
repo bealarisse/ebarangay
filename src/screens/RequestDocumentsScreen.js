@@ -444,7 +444,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
                   {purposeOpen && <View style={s.purposeOptions}>{PURPOSES.map((option) => <Pressable key={option} accessibilityRole="button" onPress={() => { setPurpose(option); setPurposeOpen(false); }} style={s.purposeOption}><Text style={[s.purposeOptionText, purpose === option && s.purposeOptionSelected]}>{option}</Text>{purpose === option && <Text style={s.optionCheck}>{'\u2713'}</Text>}</Pressable>)}</View>}
 
                   <Text style={[s.formLabel, s.fulfillmentLabel]}>Order options</Text>
-                  <View style={s.cashMethodCard}><Text style={s.paymentName}>Physical copy · Mandatory</Text><Text style={s.paymentDetail}>Collect your printed document at the barangay hall.</Text></View>
+                  <View style={s.cashMethodCard}><Text style={s.paymentName}>Physical Copy</Text><Text style={s.paymentDetail}>Collect your printed document at the barangay hall.</Text></View>
                   {selectedDocument?.digitalAvailable ? (
                     <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: digitalCopy }} onPress={() => setDigitalCopy((value) => !value)} style={[s.cashMethodCard, digitalCopy && s.optionSelectedCard]}>
                       <Text style={s.paymentName}>{digitalCopy ? '✓' : '☐'}  Add digital copy · {selectedDocument.digitalFee}</Text><Text style={s.paymentDetail}>Optional PDF copy. Extra charge is shown in the total before confirmation.</Text>
