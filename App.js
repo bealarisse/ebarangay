@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import LoginScreen from './src/screens/LoginScreen';
 import RegistrationScreen from './src/screens/RegistrationScreen';
@@ -26,6 +25,7 @@ import { RESIDENT_NOTIFICATION_DEFAULTS } from './src/data/communityEvents';
 import { requestEventReminderPermission, sendLocalEventChangeNotification, syncScheduledEventReminders } from './src/services/eventReminders';
 import { signIn, registerResident, signOut, updateResidentProfile, recoverPassword, listCommunityEvents, listAnnouncements, getAdminDashboardSummary, listAdminActivity, listResidentApplications, getResidentProfile, getDocumentRequestNotificationCount } from './src/services/authApi';
 
+import { showAlert } from './src/utils/dialogs';
 const COMMUNITY_DATA_KEY = 'e-barangay-community-events-v1';
 const REGISTRATION_STATUS_KEY = 'e-barangay-registration-status-v1';
 let communityDataWriteQueue = Promise.resolve();
@@ -203,21 +203,25 @@ export default function App() {
       try {
         const granted = await requestEventReminderPermission();
         if (!granted) {
-          Alert.alert('Notifications are off', 'Allow notifications in your device settings to receive event reminders.');
+          showAlert('Notifications are off', 'Allow notifications in your device settings to receive event reminders.');
           return;
         }
       } catch {
-        Alert.alert('Unable to enable reminders', 'Check your notification permissions in device settings.');
+        showAlert('Unable to enable reminders', 'Check your notification permissions in device settings.');
         return;
       }
     }
     try{await updateResidentProfile(authToken,{preferences:{eventReminders:enabled}});setResidentNotificationPreferences((current) => ({ ...current, eventRemindersEnabled: enabled }));}
-    catch(error){Alert.alert('Unable to save reminder preference',error.message||'Please try again.');}
+    catch(error){showAlert('Unable to save reminder preference',error.message||'Please try again.');}
   };
 
   const handleLogin = async (email, password, role) => {
     const result = await signIn(email, password);
-    if (result.user.role !== role) throw new Error('These credentials do not match the selected account type.');
+    if (result.user.role !== role) {
+      // End the session the server just opened so it does not linger unused.
+      signOut(result.token).catch(()=>{});
+      throw new Error('These credentials do not match the selected account type.');
+    }
     if(result.user.role==='resident'&&registrationResult?.email?.toLowerCase()===email.trim().toLowerCase()){
       setRegistrationResult(null);
       AsyncStorage.removeItem(REGISTRATION_STATUS_KEY).catch(()=>{});
@@ -245,7 +249,10 @@ export default function App() {
     return true;
   };
   const handleLogout=async()=>{
-    try{if(authToken)await signOut(authToken);}catch(error){Alert.alert('Unable to log out',error.message||'Please retry after reconnecting.');return;}
+    // Always leave the account on this device, even if the server cannot be
+    // reached. The token lives only in memory, and the server session expires
+    // on its own after 12 hours.
+    try{if(authToken)await signOut(authToken);}catch(error){console.warn('[auth] sign-out request failed',error?.message||error);}
     setAuthenticatedUser(null);setAuthToken(null);setScreen('login');
     setResidentProfile(null);
     setAdminSummaryCounts({});setAdminRecentActivities([]);setAdminActivityHistory([]);setAdminDashboardError('');
@@ -262,7 +269,7 @@ export default function App() {
   if (!authenticatedUser) {
     if(screen==='register') return <RegistrationScreen key={registrationInitialEmail} initialEmail={registrationInitialEmail} onBack={() => {setRegistrationInitialEmail('');setScreen('login');}} onSubmit={handleRegistration} />;
     if(screen==='applicationStatus'&&registrationResult) return <RegistrationStatusScreen application={registrationResult} onBackToLogin={()=>{setRegistrationInitialEmail('');setScreen('login');}} onStartAgain={(email)=>{setRegistrationInitialEmail(email||'');setScreen('register');}} onStatusUpdate={(updates)=>{const updated={...registrationResult,...updates};setRegistrationResult(updated);AsyncStorage.setItem(REGISTRATION_STATUS_KEY,JSON.stringify(updated)).catch(()=>{});}} />;
-    return <LoginScreen onLogin={handleLogin} hasRegistrationApplication={Boolean(registrationResult?.statusToken)} onCheckApplicationStatus={()=>setScreen('applicationStatus')} onCreateAccount={(email='') => {setRegistrationInitialEmail(email);setScreen('register');}} onRecoverPassword={async(identity)=>{await recoverPassword(identity);Alert.alert('Password updated','Your password has been changed. Sign in using your new password.');}} />;
+    return <LoginScreen onLogin={handleLogin} hasRegistrationApplication={Boolean(registrationResult?.statusToken)} onCheckApplicationStatus={()=>setScreen('applicationStatus')} onCreateAccount={(email='') => {setRegistrationInitialEmail(email);setScreen('register');}} onRecoverPassword={async(identity)=>{await recoverPassword(identity);showAlert('Password updated','Your password has been changed. Sign in using your new password.');}} />;
   }
 
   if (authenticatedUser.role === 'resident') {

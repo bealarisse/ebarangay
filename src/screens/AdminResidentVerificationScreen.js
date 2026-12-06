@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { getResidentDocument, listResidentApplications, reviewResidentApplication } from '../services/authApi';
 
+import { showAlert } from '../utils/dialogs';
 const C = { bg: '#F7F5EC', white: '#fff', primary: '#244C3B', text: '#303A35', muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', red: '#9C3D32' };
 const PAGE_SIZE = 10;
 const FILTERS = [{ key: 'all', label: 'All' }, { key: 'pending', label: 'Pending' }, { key: 'reviewed', label: 'Reviewed' }];
@@ -61,16 +62,16 @@ export default function AdminResidentVerificationScreen({ token }) {
       const uri = await getResidentDocument(token, id, kind);
       setDocuments((current) => ({ ...current, [`${id}-${kind}`]: uri }));
     } catch (error) {
-      Alert.alert('Unable to view document', error.message || 'Please try again.');
+      showAlert('Unable to view document', error.message || 'Please try again.');
     }
   };
 
   const review = (item, action) => {
     if (action === 'reject' && !reasons[item.id]?.trim()) {
-      Alert.alert('Reason required', 'Enter the reason so the resident knows what to correct.');
+      showAlert('Reason required', 'Enter the reason so the resident knows what to correct.');
       return;
     }
-    Alert.alert(
+    showAlert(
       action === 'approve' ? 'Approve application?' : 'Reject application?',
       action === 'approve'
         ? 'Approval creates the resident account. The applicant must activate it with a one-time token and set a password.'
@@ -86,11 +87,11 @@ export default function AdminResidentVerificationScreen({ token }) {
               await reviewResidentApplication(token, item.id, action, reasons[item.id] || '');
               setReasons((current) => ({ ...current, [item.id]: '' }));
               refresh();
-              Alert.alert(action === 'approve' ? 'Application approved' : 'Application rejected', action === 'approve'
+              showAlert(action === 'approve' ? 'Application approved' : 'Application rejected', action === 'approve'
                 ? 'The account is awaiting resident activation. The resident can check status in the app.'
                 : 'The rejection reason is recorded and available in the resident status screen.');
             } catch (error) {
-              Alert.alert('Unable to update application', error.message || 'Please try again.');
+              showAlert('Unable to update application', error.message || 'Please try again.');
             } finally {
               setBusy(null);
             }

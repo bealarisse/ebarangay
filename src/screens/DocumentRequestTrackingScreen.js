@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
@@ -11,6 +11,7 @@ import { formatPhilippineDateTime } from '../utils/validation';
 import { DEMO_PAYMENT_DETAILS } from '../data/paymentInstructions';
 import { getDocumentRequestDisplayStatus } from '../utils/documentRequestStatus.cjs';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   background: '#F7F5EC',
   white: '#FFFFFF',
@@ -166,21 +167,21 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
       console.info('[payment-proof] cache-copy-created', { uriScheme: cachedFile.uri.split(':', 1)[0] || null, fileSize: size, mimeType });
       setPaymentProof({ name: fileName, mimeType, uri: cachedFile.uri, size });
       console.info('[payment-proof] cache-copy-stored', { fileSize: size, mimeType, fileName, uriScheme: cachedFile.uri.split(':', 1)[0] || null });
-    } catch (error) { Alert.alert('Unable to add payment proof', error.message || 'Choose a JPG or PNG image and try again.'); }
+    } catch (error) { showAlert('Unable to add payment proof', error.message || 'Choose a JPG or PNG image and try again.'); }
   };
 
   const makePaymentSubmission = async () => {
     if (!selectedRequest || paymentSubmitting || !paymentMethod) return;
     if (!Number.isSafeInteger(selectedRequest.id) || selectedRequest.paymentStatus === 'Pending Verification' || selectedRequest.paymentStatus === 'Paid') {
-      Alert.alert('Payment unavailable', 'This request already has a payment awaiting review or has been paid. Refresh your requests to check the latest status.');
+      showAlert('Payment unavailable', 'This request already has a payment awaiting review or has been paid. Refresh your requests to check the latest status.');
       return;
     }
     if (paymentMethod !== 'Cash Payment' && (!paymentReference.trim() || !paymentProof)) {
-      Alert.alert('Payment details required', 'Enter the payment reference number and upload proof of payment.');
+      showAlert('Payment details required', 'Enter the payment reference number and upload proof of payment.');
       return;
     }
     if (paymentMethod !== 'Cash Payment' && paymentReference.trim().length > 100) {
-      Alert.alert('Invalid reference number', 'The payment reference number must be 100 characters or fewer.');
+      showAlert('Invalid reference number', 'The payment reference number must be 100 characters or fewer.');
       return;
     }
     setPaymentSubmitting(true);
@@ -218,8 +219,8 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
       } catch { /* The payment POST already confirmed persistence; retain its returned pending status. */ }
       setPaymentReference('');
       setPaymentProof(null);
-      Alert.alert('Payment submitted', 'Your payment is pending Barangay Admin verification. It will not be marked paid until verified.');
-    } catch (error) { Alert.alert('Unable to submit payment', error.message || 'Please try again.'); }
+      showAlert('Payment submitted', 'Your payment is pending Barangay Admin verification. It will not be marked paid until verified.');
+    } catch (error) { showAlert('Unable to submit payment', error.message || 'Please try again.'); }
     finally { setPaymentSubmitting(false); }
   };
 
@@ -236,7 +237,7 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
       setReceiptData(result.receipt);
     } catch (error) {
       setReceiptVisible(false);
-      Alert.alert('Unable to view receipt', error.message || 'Please try again.');
+      showAlert('Unable to view receipt', error.message || 'Please try again.');
     } finally {
       setReceiptLoading(false);
     }
@@ -272,7 +273,7 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
       const file = await createReceiptPdf();
       if (Platform.OS === 'web') {
         const anchor = document.createElement('a'); anchor.href = file.uri; anchor.download = `Official_Receipt_${receiptData.receiptNumber}.pdf`; anchor.click();
-        Alert.alert('Receipt downloaded', `Official_Receipt_${receiptData.receiptNumber}.pdf was downloaded.`);
+        showAlert('Receipt downloaded', `Official_Receipt_${receiptData.receiptNumber}.pdf was downloaded.`);
         return;
       }
 
@@ -283,7 +284,7 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
         const destination = downloadsDirectory.createFile(fileName, 'application/pdf');
         await file.copy(destination);
         if (!destination.exists || !destination.size) throw new Error('The PDF was not saved to the selected folder.');
-        Alert.alert('Receipt downloaded', `${fileName} was saved to the selected folder.`);
+        showAlert('Receipt downloaded', `${fileName} was saved to the selected folder.`);
         return;
       }
 
@@ -291,8 +292,8 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
       if (destination.exists) destination.delete();
       await file.copy(destination);
       if (!destination.exists || !destination.size) throw new Error('The PDF could not be saved to Files.');
-      Alert.alert('Receipt downloaded', `${fileName} was saved in e-Barangay Documents.`);
-    } catch (error) { Alert.alert('Unable to download receipt', error.message || 'Please try again.'); }
+      showAlert('Receipt downloaded', `${fileName} was saved in e-Barangay Documents.`);
+    } catch (error) { showAlert('Unable to download receipt', error.message || 'Please try again.'); }
   };
 
   const handleShareReceipt = async () => {
@@ -300,12 +301,12 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
       const file = await createReceiptPdf();
       if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device.');
       await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', dialogTitle: 'Share official receipt', UTI: 'com.adobe.pdf' });
-    } catch (error) { Alert.alert('Unable to share receipt', error.message || 'Please try again.'); }
+    } catch (error) { showAlert('Unable to share receipt', error.message || 'Please try again.'); }
   };
 
   const printReceipt = async () => {
     try { await Print.printAsync({ html: receiptHtml() }); }
-    catch (error) { Alert.alert('Unable to print receipt', error.message || 'Please try again.'); }
+    catch (error) { showAlert('Unable to print receipt', error.message || 'Please try again.'); }
   };
 
   const saveDigitalCopy = async () => {
@@ -322,7 +323,7 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
         if (!(await localFile.canPreview({ mimeType: file.mime }))) throw new Error(`No viewer is available for ${file.mime}. The file was saved in app storage.`);
         await localFile.preview({ title: file.name, mimeType: file.mime });
       }
-    } catch (error) { Alert.alert('Unable to download digital copy', error.message || 'Please try again.'); }
+    } catch (error) { showAlert('Unable to download digital copy', error.message || 'Please try again.'); }
     finally { setDigitalDownloading(false); }
   };
 

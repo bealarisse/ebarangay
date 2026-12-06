@@ -1,7 +1,6 @@
 import { createElement, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Platform,
@@ -22,6 +21,7 @@ import { deleteAdminDigitalDocument, downloadDocumentRequestReceipt, getAdminDig
 import { formatPhilippineDateTime } from '../utils/validation';
 import { createVerifiedDigitalPreview, isDigitalPreviewRetrieved } from '../utils/digitalDocumentPreview.cjs';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   background: '#F7F5EC',
   white: '#FFFFFF',
@@ -242,7 +242,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
       if (selectedDigitalMime && file.mime !== selectedDigitalMime) throw new Error('The retrieved file type does not match the uploaded document.');
       setDigitalPreview({ ...file, name: selectedDigitalName, requestId: selectedRequest.id, uploadedAt: selectedDigitalUploadedAt, mime: selectedDigitalMime || file.mime });
     }).catch((error) => {
-      if (active) Alert.alert('Unable to preview digital copy', error.message || 'Reload the request and try again.');
+      if (active) showAlert('Unable to preview digital copy', error.message || 'Reload the request and try again.');
     }).finally(() => { if (active) setDigitalPreviewLoading(false); });
     return () => { active = false; };
   }, [selectedRequest?.id, selectedDigitalName, selectedDigitalMime, selectedDigitalUploadedAt, token]);
@@ -271,7 +271,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
       setRejectionReason('');
       setReasonError('');
     } catch (error) {
-      Alert.alert('Unable to update request', error.message || 'Please try again.');
+      showAlert('Unable to update request', error.message || 'Please try again.');
     } finally {
       setSaving(false);
     }
@@ -285,14 +285,14 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
       setRequests((current) => current.map((request) => request.id === selectedRequest.id
         ? { ...request, processingStatus: result.processingStatus, digitalAvailable: result.processingStatus === 'Released' ? Boolean(request.digitalFileName) : false, digitalAvailableAt: result.digitalAvailableAt || null, timeline: [...request.timeline, { status:result.processingStatus,date:result.changedAt }] }
         : request));
-    } catch (error) { Alert.alert('Unable to update processing status', error.message || 'Please try again.'); }
+    } catch (error) { showAlert('Unable to update processing status', error.message || 'Please try again.'); }
     finally { setSaving(false); }
   };
 
   const reviewPayment = async (status) => {
     if (!selectedRequest?.payment || saving) return;
     if (status === 'Rejected' && !paymentRejectionReason.trim()) {
-      Alert.alert('Reason required', 'Enter why this payment is being rejected.');
+      showAlert('Reason required', 'Enter why this payment is being rejected.');
       return;
     }
     setSaving(true);
@@ -301,8 +301,8 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
       await loadRequests();
       setPaymentRejectMode(false);
       setPaymentRejectionReason('');
-      Alert.alert(status === 'Verified' ? 'Payment verified' : 'Payment rejected', status === 'Verified' ? 'Payment is verified. Document processing can now begin.' : 'The resident can see the rejection reason and submit corrected payment details.');
-    } catch (error) { Alert.alert('Unable to review payment', error.message || 'Please try again.'); }
+      showAlert(status === 'Verified' ? 'Payment verified' : 'Payment rejected', status === 'Verified' ? 'Payment is verified. Document processing can now begin.' : 'The resident can see the rejection reason and submit corrected payment details.');
+    } catch (error) { showAlert('Unable to review payment', error.message || 'Please try again.'); }
     finally { setSaving(false); }
   };
 
@@ -311,7 +311,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
     try {
       const file = await getAdminDocumentPaymentProof(token, selectedRequest.id, selectedRequest.payment.id);
       setPaymentProofPreview(file);
-    } catch (error) { Alert.alert('Unable to load payment proof', error.message || 'Please try again.'); }
+    } catch (error) { showAlert('Unable to load payment proof', error.message || 'Please try again.'); }
   };
 
   const chooseDigitalFile = async () => {
@@ -324,7 +324,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
       const asset = result.assets[0];
       const file = new File(asset.uri);
       if (!file.exists || !file.size) throw new Error('The selected file could not be read. Choose a PDF, JPG, or PNG file.');
-      if (file.size > 5 * 1024 * 1024) { Alert.alert('File too large', 'Choose a file under 5 MB.'); return; }
+      if (file.size > 5 * 1024 * 1024) { showAlert('File too large', 'Choose a file under 5 MB.'); return; }
       const extension = asset.name.split('.').pop()?.toLowerCase();
       const mime = extension === 'pdf' ? 'application/pdf' : ['jpg','jpeg'].includes(extension) ? 'image/jpeg' : extension === 'png' ? 'image/png' : '';
       if (!mime || (asset.mimeType && !['application/pdf','image/jpeg','image/png'].includes(asset.mimeType))) throw new Error('Choose a PDF, JPG, JPEG, or PNG file.');
@@ -350,28 +350,28 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
       setRequests(Array.isArray(refreshed.requests) ? refreshed.requests : []);
       setDigitalPreview(verifiedPreview);
       setDigitalPreviewVerified(false);
-      Alert.alert('Digital copy uploaded', `${savedRequest.digitalFileName} is stored and verified for ${selectedRequest.reference}. Inspect its preview before releasing the document.`);
+      showAlert('Digital copy uploaded', `${savedRequest.digitalFileName} is stored and verified for ${selectedRequest.reference}. Inspect its preview before releasing the document.`);
     } catch (error) {
       const uncertainUpload = uploadAccepted || (uploadAttempted && (!error.status || error.status >= 500));
       const title = uncertainUpload ? 'Digital copy needs verification' : 'Unable to upload digital copy';
       const message = uncertainUpload
         ? `${error.message || 'The upload result could not be confirmed.'} Reload this request and verify its stored document before trying another upload.`
         : error.message || 'Please try again.';
-      Alert.alert(title, message);
+      showAlert(title, message);
     }
     finally { setUploading(false); }
   };
 
   const removeDigitalFile = () => {
     if (!selectedRequest?.digitalFileName || uploading) return;
-    Alert.alert('Remove digital copy?', 'The stored file will be removed from this request. You can upload a replacement before release.', [
+    showAlert('Remove digital copy?', 'The stored file will be removed from this request. You can upload a replacement before release.', [
       { text: 'Keep file', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: async () => {
         setUploading(true);
         try {
           const result = await deleteAdminDigitalDocument(token, selectedRequest.id);
           setRequests((current) => current.map((request) => request.id === selectedRequest.id ? { ...request, digitalAvailable: false, digitalDeliveryStatus: result.digitalDeliveryStatus, digitalAvailableAt: null, digitalUploadedAt: null, digitalFileName: '', digitalFileMimeType: '' } : request));
-        } catch (error) { Alert.alert('Unable to remove digital copy', error.message || 'Please try again.'); }
+        } catch (error) { showAlert('Unable to remove digital copy', error.message || 'Please try again.'); }
         finally { setUploading(false); }
       } },
     ]);
@@ -393,7 +393,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
         await localFile.preview({ title: digitalPreview.name, mimeType: digitalPreview.mime });
       }
       setDigitalPreviewVerified(true);
-    } catch(error) { Alert.alert('Unable to load digital copy',error.message||'Please try again.'); }
+    } catch(error) { showAlert('Unable to load digital copy',error.message||'Please try again.'); }
     finally { setViewingCopy(false); }
   };
 
@@ -412,7 +412,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
         await localFile.preview({ title: file.name, mimeType: file.mime });
       }
     } catch (error) {
-      Alert.alert('Unable to open receipt', error.message || 'Please try again.');
+      showAlert('Unable to open receipt', error.message || 'Please try again.');
     } finally {
       setOpeningAttachmentId(null);
     }
@@ -430,7 +430,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
         setAttachmentPreview({ id: attachment.id, uri: file.uri, name: file.name });
       } else if (Platform.OS === 'web') {
         if (browserWindow) browserWindow.location.href = file.uri;
-        else Alert.alert('Preview blocked', 'Allow pop-ups for this site, or use Download / Share to view this PDF.');
+        else showAlert('Preview blocked', 'Allow pop-ups for this site, or use Download / Share to view this PDF.');
       } else {
         const localFile = new File(file.uri);
         let opened = false;
@@ -448,7 +448,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
       }
     } catch (error) {
       if (browserWindow) browserWindow.close();
-      Alert.alert('Unable to open attachment', error.message || 'Please try again.');
+      showAlert('Unable to open attachment', error.message || 'Please try again.');
     } finally {
       setOpeningAttachmentId(null);
     }
@@ -465,7 +465,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
         await Sharing.shareAsync(file.uri, { dialogTitle: `Save or share ${file.name}`, mimeType: file.mime, UTI: file.mime === 'application/pdf' ? 'com.adobe.pdf' : undefined });
       }
     } catch (error) {
-      Alert.alert('Unable to download attachment', error.message || 'Please try again.');
+      showAlert('Unable to download attachment', error.message || 'Please try again.');
     } finally {
       setOpeningAttachmentId(null);
     }
@@ -701,7 +701,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
                     </View>
                     <Text style={styles.digitalPreviewStatus}>{digitalPreviewLoading ? 'Retrieving saved document preview…' : previewReady ? digitalPreviewVerified ? 'Preview loaded and verified' : 'Preview ready · inspect the document before release' : 'Preview unavailable · reload the request before release'}</Text>
                     {digitalPreviewLoading ? <ActivityIndicator color={C.primary} style={styles.digitalPreviewLoader} /> : null}
-                    {previewRetrieved && digitalPreview.mime.startsWith('image/') ? <Image source={{ uri: digitalPreview.uri }} style={styles.digitalImagePreview} resizeMode="contain" accessibilityLabel={`Preview of ${digitalPreview.name}`} onLoad={() => setDigitalPreviewVerified(true)} onError={() => { setDigitalPreviewVerified(false); Alert.alert('Unable to display image', 'The uploaded image could not be rendered. Replace it or reload the request before release.'); }} /> : null}
+                    {previewRetrieved && digitalPreview.mime.startsWith('image/') ? <Image source={{ uri: digitalPreview.uri }} style={styles.digitalImagePreview} resizeMode="contain" accessibilityLabel={`Preview of ${digitalPreview.name}`} onLoad={() => setDigitalPreviewVerified(true)} onError={() => { setDigitalPreviewVerified(false); showAlert('Unable to display image', 'The uploaded image could not be rendered. Replace it or reload the request before release.'); }} /> : null}
                     {previewRetrieved && digitalPreview.mime === 'application/pdf' && Platform.OS === 'web' ? createElement('iframe', { title: `Preview ${digitalPreview.name}`, src: digitalPreview.uri, onLoad: () => setDigitalPreviewVerified(true), style: { width: '100%', height: 460, border: '1px solid #D8DED5', backgroundColor: '#FFFFFF' } }) : null}
                     {previewRetrieved && digitalPreview.mime === 'application/pdf' ? <View style={styles.digitalPdfFallback}>
                       <Text style={[styles.actionHint, styles.digitalPdfInstruction]}>{Platform.OS === 'web' ? 'If the inline preview does not load, open the PDF in a separate viewer.' : 'Open the PDF in a compatible viewer to inspect and scroll through its pages.'}</Text>

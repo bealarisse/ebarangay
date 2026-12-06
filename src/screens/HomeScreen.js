@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import {
-  Alert,
   FlatList,
   Pressable,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   bg: '#F7F5EC', white: '#FFFFFF', blue: '#244C3B', navy: '#303A35',
   muted: '#5F6A63', teal: '#244C3B', mint: '#DCE8DE', active: '#DCE8DE',
@@ -108,7 +108,7 @@ export default function HomeScreen({ onRequestDocuments, onReportIncident, onInc
       <StatusBar barStyle="dark-content" backgroundColor={C.white} />
       <ScrollView style={s.scroll} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
         <View style={s.topArea}>
-          <Header onNotification={() => Alert.alert('Notifications', 'Notifications are not available yet.')} />
+          <Header onNotification={() => showAlert('Notifications', 'Notifications are not available yet.')} />
           <View style={s.headerDivider} />
           <View style={s.welcome}>
             <View style={s.avatar}><Text style={s.initials}>{initials}</Text></View>

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { getIncidentAttachment, listResidentIncidentReports } from '../services/authApi';
 
+import { showAlert } from '../utils/dialogs';
 const C = { background: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35', muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', red: '#8A3B32' };
 const STATUS_STYLES = {
   New: { color: '#806521', background: '#F2EBD8' },
@@ -70,7 +71,7 @@ export default function IncidentReportHistoryScreen({ authToken, onBack }) {
       const uri = await getIncidentAttachment(authToken, report.id);
       setAttachmentUri(uri);
     } catch (loadError) {
-      Alert.alert('Unable to load photo', loadError.message || 'Please try again.');
+      showAlert('Unable to load photo', loadError.message || 'Please try again.');
     } finally {
       setAttachmentLoading(false);
     }

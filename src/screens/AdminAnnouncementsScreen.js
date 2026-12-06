@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 import { createAdminAnnouncement, deleteAdminAnnouncement, listAdminAnnouncements, setAdminAnnouncementStatus, updateAdminAnnouncement } from '../services/authApi';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   background: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35',
   muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', gold: '#B69A5A',
@@ -215,7 +216,7 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false, tok
       }
       updateForm('imageUri', imageUri);
     } catch (error) {
-      Alert.alert('Unable to add image', error.message || 'Choose an image and try again.');
+      showAlert('Unable to add image', error.message || 'Choose an image and try again.');
     } finally {
       setImageBusy(false);
     }
@@ -261,7 +262,7 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false, tok
     if (!validate()) return;
     const next = { ...form, title: form.title.trim(), description: form.description.trim(), date: form.date.trim(), eventDate: form.eventDate.trim(), eventTime: form.eventTime.trim().replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' '), eventLocation: form.eventLocation.trim(), status };
     try { if(editingId) await updateAdminAnnouncement(token,editingId,next); else await createAdminAnnouncement(token,next); await load(); }
-    catch(error){Alert.alert('Unable to save announcement',error.message||'Please try again.');return;}
+    catch(error){showAlert('Unable to save announcement',error.message||'Please try again.');return;}
     setFormOpen(false);
     setPreviewOpen(false);
     setEditingId(null);
@@ -269,12 +270,12 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false, tok
     setErrors({});
   };
 
-  const changeStatus = async (id, status) => { try { await setAdminAnnouncementStatus(token,id,status);await load(); } catch(error){Alert.alert('Unable to update announcement',error.message||'Please try again.');} };
+  const changeStatus = async (id, status) => { try { await setAdminAnnouncementStatus(token,id,status);await load(); } catch(error){showAlert('Unable to update announcement',error.message||'Please try again.');} };
   const archiveItem = (item) => changeStatus(item.id,'Archived');
   const restoreItem = (item) => changeStatus(item.id,item.previousStatus||'Draft');
-  const removeItem = async (id) => { try { await deleteAdminAnnouncement(token,id);await load(); } catch(error){Alert.alert('Unable to delete announcement',error.message||'Please try again.');} };
+  const removeItem = async (id) => { try { await deleteAdminAnnouncement(token,id);await load(); } catch(error){showAlert('Unable to delete announcement',error.message||'Please try again.');} };
 
-  const confirmDelete = (item) => Alert.alert(
+  const confirmDelete = (item) => showAlert(
     'Delete announcement?',
     'Are you sure you want to delete this announcement?',
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => removeItem(item.id) }],

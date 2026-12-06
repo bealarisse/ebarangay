@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import DateTimePicker, { DateTimePickerAndroid } from '../components/PlatformDateTimePicker';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 import { EVENT_REMINDER_OPTIONS, EVENT_TIME_ZONE } from '../data/communityEvents';
 import { createAdminCommunityEvent, deleteAdminCommunityEvent, listAdminCommunityEvents, updateAdminCommunityEvent } from '../services/authApi';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   background: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35',
   muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', gold: '#B69A5A',
@@ -161,7 +162,7 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
   const openCreate = () => { setEditingId(null); setForm(EMPTY_EVENT); setErrors({}); setFormOpen(true); };
   const openEdit = (event) => {
     if (event.sourceAnnouncementId) {
-      Alert.alert('Edit announcement', 'Calendar details for this event are managed from Admin Announcements.');
+      showAlert('Edit announcement', 'Calendar details for this event are managed from Admin Announcements.');
       return;
     }
     setEditingId(event.id);
@@ -202,29 +203,29 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
       if (!result?.event?.id) throw new Error('The server did not confirm that the event was saved. Refresh the event list and try again.');
       savedEvent = result.event;
     } catch (error) {
-      Alert.alert('Unable to save event', error.message || 'Please try again.');
+      showAlert('Unable to save event', error.message || 'Please try again.');
       setSaving(false);
       return;
     }
     const listReloaded = await loadEvents();
     setSaving(false);
     if (!listReloaded) {
-      Alert.alert('Event saved; list refresh failed', 'The server saved the event, but the list could not be refreshed. ' + (loadError || 'Refresh the list to confirm it appears.'));
+      showAlert('Event saved; list refresh failed', 'The server saved the event, but the list could not be refreshed. ' + (loadError || 'Refresh the list to confirm it appears.'));
       return;
     }
     try {
       if (editingId) onEventChangeNotice?.(savedEvent, 'updated');
     } catch {
-      Alert.alert('Event saved', 'The event was saved, but a follow-up update could not be completed.');
+      showAlert('Event saved', 'The event was saved, but a follow-up update could not be completed.');
     }
     setFormOpen(false);setPreviewOpen(false);setEditingId(null);setForm(EMPTY_EVENT);setErrors({});
-    Alert.alert(editingId ? 'Event updated' : 'Event saved', editingId ? 'The calendar event and its reminder settings have been updated.' : 'The event and its reminder settings have been saved.');
+    showAlert(editingId ? 'Event updated' : 'Event saved', editingId ? 'The calendar event and its reminder settings have been updated.' : 'The event and its reminder settings have been saved.');
   };
-  const setEventStatus=async(event,status,cancelledAt=null)=>{if(event.sourceAnnouncementId){Alert.alert('Manage announcement', 'This calendar event follows its announcement publication status.');return;}try{const result=await updateAdminCommunityEvent(token,event.id,{...event,status,cancelledAt});await loadEvents();onEventChangeNotice?.(result.event,status==='Cancelled'?'cancelled':'updated');}catch(error){Alert.alert('Unable to update event',error.message||'Please try again.');}};
+  const setEventStatus=async(event,status,cancelledAt=null)=>{if(event.sourceAnnouncementId){showAlert('Manage announcement', 'This calendar event follows its announcement publication status.');return;}try{const result=await updateAdminCommunityEvent(token,event.id,{...event,status,cancelledAt});await loadEvents();onEventChangeNotice?.(result.event,status==='Cancelled'?'cancelled':'updated');}catch(error){showAlert('Unable to update event',error.message||'Please try again.');}};
   const archiveEvent=(event)=>setEventStatus(event,event.status==='Archived'?'Active':'Archived');
   const restoreCancelledEvent=(event)=>setEventStatus(event,'Active',null);
-  const cancelEvent=(event)=>Alert.alert('Cancel this event?','This will mark the event as cancelled.',[{text:'Keep event',style:'cancel'},{text:'Cancel event',style:'destructive',onPress:()=>setEventStatus(event,'Cancelled',new Date().toISOString())}]);
-  const deleteEvent=(event)=>{if(event.sourceAnnouncementId){Alert.alert('Manage announcement', 'Delete this calendar listing by managing its announcement.');return;}Alert.alert('Delete event?','This event will be removed.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{try{await deleteAdminCommunityEvent(token,event.id);await loadEvents();}catch(error){Alert.alert('Unable to delete event',error.message||'Please try again.');}}}]);};
+  const cancelEvent=(event)=>showAlert('Cancel this event?','This will mark the event as cancelled.',[{text:'Keep event',style:'cancel'},{text:'Cancel event',style:'destructive',onPress:()=>setEventStatus(event,'Cancelled',new Date().toISOString())}]);
+  const deleteEvent=(event)=>{if(event.sourceAnnouncementId){showAlert('Manage announcement', 'Delete this calendar listing by managing its announcement.');return;}showAlert('Delete event?','This event will be removed.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{try{await deleteAdminCommunityEvent(token,event.id);await loadEvents();}catch(error){showAlert('Unable to delete event',error.message||'Please try again.');}}}]);};
   const toggleReminderSchedule = (scheduleId) => {
     const current = form.reminderSettings.schedules;
     updateField('reminderSettings', { ...form.reminderSettings, schedules: current.includes(scheduleId) ? current.filter((item) => item !== scheduleId) : [...current, scheduleId] });

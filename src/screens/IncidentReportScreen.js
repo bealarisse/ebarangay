@@ -1,10 +1,9 @@
 import { useRef, useState } from 'react';
 import * as Location from 'expo-location';
 import * as ImagePicker from 'expo-image-picker';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import DateTimePicker from '../components/PlatformDateTimePicker';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -20,6 +19,7 @@ import {
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 import { submitIncidentReport } from '../services/authApi';
 
+import { showAlert } from '../utils/dialogs';
 const COLORS = {
   background: '#F7F5EC',
   white: '#FFFFFF',
@@ -201,7 +201,7 @@ export default function IncidentReportScreen({ onBack, onViewHistory, authToken,
       setConfirmed(true);
       onSubmitted?.(result);
     } catch (error) {
-      Alert.alert('Report could not be submitted', error.message || 'Please try again.');
+      showAlert('Report could not be submitted', error.message || 'Please try again.');
     } finally { setSubmitting(false); }
   };
 
@@ -352,7 +352,7 @@ export default function IncidentReportScreen({ onBack, onViewHistory, authToken,
 
   const useCurrentLocation = () => {
     if (location.trim()) {
-      Alert.alert('Replace entered location?', 'Your typed address will be replaced with the detected location.', [
+      showAlert('Replace entered location?', 'Your typed address will be replaced with the detected location.', [
         { text: 'Keep address', style: 'cancel' },
         { text: 'Use detected location', onPress: detectCurrentLocation },
       ]);
@@ -429,7 +429,7 @@ export default function IncidentReportScreen({ onBack, onViewHistory, authToken,
       discard();
       return;
     }
-    Alert.alert('Cancel report?', 'Your entered information will be discarded.', [
+    showAlert('Cancel report?', 'Your entered information will be discarded.', [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard report', style: 'destructive', onPress: discard },
     ]);
@@ -568,7 +568,7 @@ export default function IncidentReportScreen({ onBack, onViewHistory, authToken,
                   <View style={styles.dateTimeField}><Text style={styles.fieldLabel}>Incident Time</Text><Pressable accessibilityRole="button" accessibilityLabel={`Incident time${time?`, ${time}`:''}`} disabled={!date||incidentTimeMode==='unknown'} onPress={()=>{Keyboard.dismiss();setTimePickerOpen(true);setDatePickerOpen(false);}} style={[styles.input,styles.pickerInput,(!date||incidentTimeMode==='unknown')&&styles.timeDisabled]}><Text style={[styles.pickerValue,!time&&styles.pickerPlaceholder]}>{time||'Select time'}</Text><Text style={styles.pickerIcon}>{'\u2304'}</Text></Pressable></View>
                 </View>
                 {datePickerOpen?<DateTimePicker value={parseDate(date)||new Date()} maximumDate={new Date()} mode="date" display={Platform.OS==='ios'?'compact':'default'} onChange={(event,selectedDate)=>{setDatePickerOpen(Platform.OS==='ios'&&event.type!=='dismissed');if(selectedDate){setDate(formatDate(selectedDate));setQuickTimeChoice('custom');if(errors.date)setErrors(current=>({...current,date:undefined}));}}}/>:null}
-                {timePickerOpen?<DateTimePicker value={parseTime(time)||new Date()} mode="time" display={Platform.OS==='ios'?'compact':'default'} onChange={(event,selectedTime)=>{setTimePickerOpen(Platform.OS==='ios'&&event.type!=='dismissed');if(selectedTime){const now=new Date();const chosenDate=parseDate(date);const candidate=new Date(selectedTime);if(chosenDate)candidate.setFullYear(chosenDate.getFullYear(),chosenDate.getMonth(),chosenDate.getDate());if(chosenDate&&formatDate(chosenDate)===formatDate(now)&&candidate>now){Alert.alert('Future time not allowed','Choose a time that has already occurred.');return;}setTime(formatTime(selectedTime));setIncidentTimeMode('exact');setTimeChoice('exact');if(errors.time)setErrors(current=>({...current,time:undefined}));}}}/>:null}
+                {timePickerOpen?<DateTimePicker value={parseTime(time)||new Date()} mode="time" display={Platform.OS==='ios'?'compact':'default'} onChange={(event,selectedTime)=>{setTimePickerOpen(Platform.OS==='ios'&&event.type!=='dismissed');if(selectedTime){const now=new Date();const chosenDate=parseDate(date);const candidate=new Date(selectedTime);if(chosenDate)candidate.setFullYear(chosenDate.getFullYear(),chosenDate.getMonth(),chosenDate.getDate());if(chosenDate&&formatDate(chosenDate)===formatDate(now)&&candidate>now){showAlert('Future time not allowed','Choose a time that has already occurred.');return;}setTime(formatTime(selectedTime));setIncidentTimeMode('exact');setTimeChoice('exact');if(errors.time)setErrors(current=>({...current,time:undefined}));}}}/>:null}
                 <Text style={styles.fieldLabel}>Time accuracy</Text><View style={styles.modeRow}>{[{key:'exact',label:'Exact time'},{key:'approximate',label:'Approximate'},{key:'unknown',label:'Unknown'}].map(item=><Pressable key={item.key} accessibilityRole="radio" accessibilityState={{checked:incidentTimeMode===item.key}} onPress={()=>chooseOccurrenceMode(item.key)} style={[styles.modeOption,incidentTimeMode===item.key&&styles.modeOptionSelected]}><Text style={[styles.modeText,incidentTimeMode===item.key&&styles.modeTextSelected]}>{item.label}</Text></Pressable>)}</View>
                 {errors.date||errors.time?<Text style={styles.errorText}>{errors.date||errors.time}</Text>:null}
               </View>:null}

@@ -649,6 +649,29 @@ async function seedDemoAccounts() {
     const hash = await scryptAsync(account.password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
     insertUser.run(account.email.trim().toLowerCase(), salt, hash, account.role, Date.now());
   }
+  ensureDemoResidentProfile();
+}
+
+// The demo resident is created directly, without going through registration
+// and approval, so it had no resident profile. Document requests and the
+// Profile screen require one. Give it a verified sample profile with a
+// placeholder ID image so the demo account can use every resident feature.
+const DEMO_ID_PLACEHOLDER_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC', 'base64');
+function ensureDemoResidentProfile() {
+  const demoResident = DEMO_ACCOUNTS.find((account) => account.role === 'resident');
+  if (!demoResident) return;
+  const user = db.prepare("SELECT id FROM users WHERE email=? AND role='resident'").get(demoResident.email.trim().toLowerCase());
+  if (!user || db.prepare('SELECT 1 AS found FROM resident_profiles WHERE user_id=?').get(user.id)) return;
+  const idFile = saveImage({ data: DEMO_ID_PLACEHOLDER_PNG, ext: 'png' });
+  try {
+    db.prepare(`INSERT INTO resident_profiles(user_id,first_name,middle_name,last_name,suffix,birthdate,gender,house_number,street,purok,contact_number,id_type,id_number,id_file,residency_file,verification_status,rejection_reason,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,'Verified','',?)`)
+      .run(user.id, 'Demo', '', 'Resident', '', '2000-01-01', 'Prefer not to say', '1', 'Sample Street', 'Purok 1', '09170000000', 'Barangay ID', 'DEMO-0001', idFile, Date.now());
+    db.prepare("UPDATE users SET verification_status='Verified' WHERE id=?").run(user.id);
+  } catch (error) {
+    try { unlinkSync(resolve(PRIVATE_UPLOAD_DIR, idFile)); } catch {}
+    throw error;
+  }
 }
 
 async function ensureProductionAdmin() {

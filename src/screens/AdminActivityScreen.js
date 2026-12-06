@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { getAdminActivity, listAdminDocumentRequests, updateAdminDocumentRequestStatus } from '../services/authApi';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   background: '#F7F5EC',
   white: '#FFFFFF',
@@ -58,11 +59,11 @@ export default function AdminActivityScreen({ onBack, onActivityPress, token, ac
       setRejecting(false);
       setRejectionReason('');
       onRequestDecision?.();
-    } catch (error) { Alert.alert('Unable to update request', error.message || 'Please try again.'); }
+    } catch (error) { showAlert('Unable to update request', error.message || 'Please try again.'); }
     finally { setSaving(false); }
   };
   const confirmReject = () => {
-    if (!rejectionReason.trim()) { Alert.alert('Rejection reason required', 'Enter a reason before rejecting this request.'); return; }
+    if (!rejectionReason.trim()) { showAlert('Rejection reason required', 'Enter a reason before rejecting this request.'); return; }
     decide('Rejected', rejectionReason.trim());
   };
   const currentDetailError = detailError?.id === activityId ? detailError.message : '';

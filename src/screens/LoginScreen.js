@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import {
-  Alert,
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
@@ -17,6 +16,7 @@ import {
 } from 'react-native';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 
+import { showAlert } from '../utils/dialogs';
 const COLORS = {
   background: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35',
   muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', gold: '#B69A5A',
@@ -85,7 +85,7 @@ export default function LoginScreen({ onLogin, onCreateAccount, onRecoverPasswor
     try {
       await Linking.openURL('tel:911');
     } catch {
-      Alert.alert('Unable to open dialer', 'Please dial 911 from your phone for police, fire, or medical emergencies.');
+      showAlert('Unable to open dialer', 'Please dial 911 from your phone for police, fire, or medical emergencies.');
     }
   };
   const updateIdentity = (value) => {

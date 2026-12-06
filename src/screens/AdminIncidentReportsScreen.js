@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 import { getIncidentAttachment, listIncidentReports, updateAdminIncidentReport } from '../services/authApi';
 import { formatPhilippineDateTime } from '../utils/validation';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   background: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35',
   muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', gold: '#B69A5A',
@@ -86,7 +87,7 @@ export default function AdminIncidentReportsScreen({ onBack, embedded = false, t
       const attachmentUri = await getIncidentAttachment(token, report.id, true);
       setReports((current) => current.map((item) => item.id === report.id ? { ...item, attachmentUri } : item));
     } catch (error) {
-      Alert.alert('Unable to load incident photo', error.message || 'Please try again.');
+      showAlert('Unable to load incident photo', error.message || 'Please try again.');
     } finally {
       setAttachmentLoading(false);
     }
@@ -98,7 +99,7 @@ export default function AdminIncidentReportsScreen({ onBack, embedded = false, t
       const updated = await updateAdminIncidentReport(token, selectedReport.id, { status });
       setReports((current) => current.map((report) => report.id === selectedReport.id ? { ...report, ...updated } : report));
     } catch (error) {
-      Alert.alert('Unable to update report status', error.message || 'Please try again.');
+      showAlert('Unable to update report status', error.message || 'Please try again.');
     } finally {
       setSaving(false);
     }
@@ -109,9 +110,9 @@ export default function AdminIncidentReportsScreen({ onBack, embedded = false, t
     try {
       const updated = await updateAdminIncidentReport(token, selectedReport.id, { adminNotes: noteDraft.trim() });
       setReports((current) => current.map((report) => report.id === selectedReport.id ? { ...report, ...updated } : report));
-      Alert.alert('Note saved', 'The administrative note has been saved.');
+      showAlert('Note saved', 'The administrative note has been saved.');
     } catch (error) {
-      Alert.alert('Unable to save note', error.message || 'Please try again.');
+      showAlert('Unable to save note', error.message || 'Please try again.');
     } finally {
       setSaving(false);
     }

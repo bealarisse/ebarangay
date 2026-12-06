@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 import { listEmergencyContacts } from '../services/authApi';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   background: '#F7F5EC',
   white: '#FFFFFF',
@@ -30,7 +31,7 @@ function ContactCard({ contact }) {
   const call = async () => {
     const number = contact.phone.replace(/[\s().-]/g, '');
     try { await Linking.openURL(`tel:${number}`); }
-    catch { Alert.alert('Unable to open dialer', `Please call ${contact.phone} from your phone.`); }
+    catch { showAlert('Unable to open dialer', `Please call ${contact.phone} from your phone.`); }
   };
 
   return (
@@ -100,7 +101,7 @@ export default function EmergencyContactsScreen({ onBack }) {
         <View style={styles.emergencyNotice}>
           <Text style={styles.emergencyTitle}>Immediate danger? Call {NATIONAL_EMERGENCY_NUMBER}.</Text>
           <Text style={styles.emergencyText}>The National Emergency Hotline is listed first. Use it for urgent police, fire, or medical emergencies.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={`Call National Emergency Hotline ${NATIONAL_EMERGENCY_NUMBER}`} onPress={async () => { try { await Linking.openURL(`tel:${NATIONAL_EMERGENCY_NUMBER}`); } catch { Alert.alert('Unable to open dialer', 'Please dial 911 from your phone.'); } }} style={styles.emergencyButton}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Call National Emergency Hotline ${NATIONAL_EMERGENCY_NUMBER}`} onPress={async () => { try { await Linking.openURL(`tel:${NATIONAL_EMERGENCY_NUMBER}`); } catch { showAlert('Unable to open dialer', 'Please dial 911 from your phone.'); } }} style={styles.emergencyButton}>
             <Text style={styles.emergencyButtonText}>Call {NATIONAL_EMERGENCY_NUMBER}</Text>
           </Pressable>
         </View>

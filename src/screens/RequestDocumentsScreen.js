@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   ActivityIndicator,
   Modal,
   Platform,
@@ -18,6 +17,7 @@ import { BottomNavigation } from './HomeScreen';
 import { getDocumentCatalog, submitDocumentRequest } from '../services/authApi';
 import { isValidPhilippineMobile } from '../utils/validation';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   bg: '#F7F5EC', white: '#FFFFFF', blue: '#244C3B', navy: '#303A35',
   muted: '#5F6A63', border: '#D8DED5', iconBg: '#DCE8DE', teal: '#244C3B',
@@ -203,7 +203,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
       const assetMimeType = typeof asset.mimeType === 'string' ? asset.mimeType.toLowerCase() : '';
       const mimeType = requirement.allowedFormats.includes(assetMimeType) ? assetMimeType : mimeByExtension[extension];
       if (!mimeType || !requirement.allowedFormats.includes(mimeType)) {
-        Alert.alert('Unsupported file', `${requirement.name} accepts ${requirement.allowedFormats.map((type) => type === 'application/pdf' ? 'PDF' : type === 'image/png' ? 'PNG' : 'JPG/JPEG').join(', ')} files.`);
+        showAlert('Unsupported file', `${requirement.name} accepts ${requirement.allowedFormats.map((type) => type === 'application/pdf' ? 'PDF' : type === 'image/png' ? 'PNG' : 'JPG/JPEG').join(', ')} files.`);
         return;
       }
       if (typeof asset.uri !== 'string' || (Platform.OS !== 'web' && !/^(file|content):\/\//i.test(asset.uri))) {
@@ -211,7 +211,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
       }
       const size = Number.isFinite(asset.size) ? asset.size : null;
       if (size !== null && size > requirement.maxFileSizeBytes) {
-        Alert.alert('File size not allowed', `Choose a file smaller than ${(requirement.maxFileSizeBytes / (1024 * 1024)).toFixed(0)} MB.`);
+        showAlert('File size not allowed', `Choose a file smaller than ${(requirement.maxFileSizeBytes / (1024 * 1024)).toFixed(0)} MB.`);
         return;
       }
       let attachmentData;
@@ -227,7 +227,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
         if (!base64) throw new Error('The selected file was empty or could not be read. Choose another file.');
         const decodedSize = Math.floor(base64.length * 3 / 4) - (base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0);
         if (decodedSize > requirement.maxFileSizeBytes) {
-          Alert.alert('File size not allowed', `Choose a file smaller than ${(requirement.maxFileSizeBytes / (1024 * 1024)).toFixed(0)} MB.`);
+          showAlert('File size not allowed', `Choose a file smaller than ${(requirement.maxFileSizeBytes / (1024 * 1024)).toFixed(0)} MB.`);
           return;
         }
         attachmentData = { requirementId: requirement.id, name: fileName, mimeType, data: `data:${mimeType};base64,${base64}` };
@@ -240,7 +240,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
       setAttachments((current) => ({ ...current, [requirement.id]: attachmentData }));
       setFormErrors((current) => ({ ...current, [`attachment-${requirement.id}`]: undefined }));
     } catch (error) {
-      Alert.alert('Unable to add attachment', error.message || 'The selected document could not be read. Please try again.');
+      showAlert('Unable to add attachment', error.message || 'The selected document could not be read. Please try again.');
     } finally {
       setAttachmentBusy(null);
     }
@@ -256,7 +256,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
     }
     setFormErrors(nextErrors);
     if (!selectedDocument || !purpose || Object.keys(nextErrors).length > 0) {
-      Alert.alert('Check the request details', 'Complete the required resident information and request choices before reviewing.');
+      showAlert('Check the request details', 'Complete the required resident information and request choices before reviewing.');
       return;
     }
     setReviewOpen(true);
@@ -266,7 +266,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
     if (!selectedDocument || submitting) return;
     const missingAttachment = selectedDocument.requirements?.find((requirement) => requirement.required && !attachments[requirement.id]);
     if (missingAttachment) {
-      Alert.alert('Required attachment missing', `Upload ${missingAttachment.name} before submitting.`);
+      showAlert('Required attachment missing', `Upload ${missingAttachment.name} before submitting.`);
       setReviewOpen(false);
       setFormErrors((current) => ({ ...current, [`attachment-${missingAttachment.id}`]: `Upload ${missingAttachment.name}.` }));
       return;
@@ -284,7 +284,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
       });
       closeRequest();
       onSubmitted?.();
-      Alert.alert('Request submitted', `Your request ${result.reference} is awaiting Barangay Admin review. No payment is due now. If approved, payment options will appear in My Requests.`);
+      showAlert('Request submitted', `Your request ${result.reference} is awaiting Barangay Admin review. No payment is due now. If approved, payment options will appear in My Requests.`);
     } catch (error) {
       const title = error.category === 'network' ? 'Connection problem'
         : error.category === 'authentication' ? 'Sign-in required'
@@ -292,14 +292,14 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
             : error.category === 'server' ? 'Document request service error'
               : error.category === 'validation' ? 'Check request details'
                 : 'Unable to submit request';
-      Alert.alert(title, error.message || 'Please try again.');
+      showAlert(title, error.message || 'Please try again.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const cancelRequest = () => {
-    Alert.alert('Cancel request?', 'Your entered information will be cleared.', [
+    showAlert('Cancel request?', 'Your entered information will be cleared.', [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Cancel request', style: 'destructive', onPress: closeRequest },
     ]);

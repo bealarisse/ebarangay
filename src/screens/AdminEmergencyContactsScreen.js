@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
 import { createAdminEmergencyContact, listAdminEmergencyContacts, updateAdminEmergencyContact, verifyAdminEmergencyContact } from '../services/authApi';
 
+import { showAlert } from '../utils/dialogs';
 const C = { bg: '#F7F5EC', white: '#FFFFFF', primary: '#244C3B', text: '#303A35', muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', red: '#8A3B32' };
 const CATEGORIES = ['Barangay Office', 'Police', 'Fire', 'Health / Medical', 'Other'];
 const EMPTY_FORM = { category: 'Barangay Office', name: '', phone: '', description: '', address: '', hours: '', source: '', sourceUrl: '' };
@@ -79,7 +80,7 @@ export default function AdminEmergencyContactsScreen({ token }) {
     }
   };
 
-  const verify = (contact) => Alert.alert(
+  const verify = (contact) => showAlert(
     'Verify this contact?',
     'Only verify after confirming the number and details with the responsible office. Editing any contact detail will require verification again.',
     [
@@ -88,12 +89,12 @@ export default function AdminEmergencyContactsScreen({ token }) {
         try {
           const result = await verifyAdminEmergencyContact(token, contact.id);
           setContacts((current) => current.map((item) => item.id === contact.id ? result.contact : item));
-        } catch (error) { Alert.alert('Unable to verify contact', error.message || 'Please try again.'); }
+        } catch (error) { showAlert('Unable to verify contact', error.message || 'Please try again.'); }
       } },
     ],
   );
 
-  const setActive = (contact, active) => Alert.alert(
+  const setActive = (contact, active) => showAlert(
     active ? 'Reactivate contact?' : 'Deactivate contact?',
     active ? 'This contact will be available to residents if it is verified.' : 'This contact will no longer appear to residents.',
     [
@@ -102,7 +103,7 @@ export default function AdminEmergencyContactsScreen({ token }) {
         try {
           const result = await updateAdminEmergencyContact(token, contact.id, { active });
           setContacts((current) => current.map((item) => item.id === contact.id ? result.contact : item));
-        } catch (error) { Alert.alert('Unable to update contact', error.message || 'Please try again.'); }
+        } catch (error) { showAlert('Unable to update contact', error.message || 'Please try again.'); }
       } },
     ],
   );

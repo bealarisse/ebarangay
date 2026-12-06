@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StatusBar,
@@ -13,6 +12,7 @@ import {
 import { getResidentProfile } from '../services/authApi';
 import { BottomNavigation } from './HomeScreen';
 
+import { showAlert } from '../utils/dialogs';
 const C = {
   bg: '#F7F5EC', white: '#FFFFFF', green: '#244C3B', text: '#303A35',
   muted: '#5F6A63', border: '#D8DED5', sage: '#DCE8DE', gold: '#B69A5A',
@@ -94,8 +94,8 @@ export default function ProfileScreen({ onNavigate, onLogout, onSaveProfile, eve
     setDraft(profile);
     setEditing(false);
   };
-  const saveEditing = async () => { if (accountType !== 'resident' || !onSaveProfile) return; try { await onSaveProfile({ firstName: draft.firstName, middleName: draft.middleName, lastName: draft.lastName, suffix: draft.suffix, gender: draft.gender, houseNumber: draft.houseNumber, street: draft.street, purok: draft.purok, contactNumber: draft.mobile, preferences: { announcements: announcementNotifications, documentRequests: requestNotifications, eventReminders: eventRemindersEnabled } }); const saved = { ...draft, fullName: [draft.firstName, draft.middleName, draft.lastName, draft.suffix].filter(Boolean).join(' ') }; setProfile(saved); setDraft(saved); setEditing(false); setProfileError(''); Alert.alert('Profile saved', 'Your changes are saved to your account.'); } catch (error) { setProfileError(error.message || 'Unable to save profile.'); } };
-  const confirmLogout = () => Alert.alert(
+  const saveEditing = async () => { if (accountType !== 'resident' || !onSaveProfile) return; try { await onSaveProfile({ firstName: draft.firstName, middleName: draft.middleName, lastName: draft.lastName, suffix: draft.suffix, gender: draft.gender, houseNumber: draft.houseNumber, street: draft.street, purok: draft.purok, contactNumber: draft.mobile, preferences: { announcements: announcementNotifications, documentRequests: requestNotifications, eventReminders: eventRemindersEnabled } }); const saved = { ...draft, fullName: [draft.firstName, draft.middleName, draft.lastName, draft.suffix].filter(Boolean).join(' ') }; setProfile(saved); setDraft(saved); setEditing(false); setProfileError(''); showAlert('Profile saved', 'Your changes are saved to your account.'); } catch (error) { setProfileError(error.message || 'Unable to save profile.'); } };
+  const confirmLogout = () => showAlert(
     'Log out?',
     'You will return to the sign-in screen.',
     [
