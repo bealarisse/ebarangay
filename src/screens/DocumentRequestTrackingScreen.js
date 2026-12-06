@@ -6,7 +6,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 import { BottomNavigation } from './HomeScreen';
-import { downloadDigitalDocument, getDocumentPaymentMethods, getDocumentRequestReceipt, listDocumentRequests, submitDocumentPayment } from '../services/authApi';
+import { downloadDigitalDocument, getDocumentPaymentMethods, getDocumentRequestReceipt, listDocumentRequests, saveDocumentToAndroidDownloads, submitDocumentPayment } from '../services/authApi';
 import { formatPhilippineDateTime } from '../utils/validation';
 import { DEMO_PAYMENT_DETAILS } from '../data/paymentInstructions';
 import { getDocumentRequestDisplayStatus } from '../utils/documentRequestStatus.cjs';
@@ -316,10 +316,11 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
       if (Platform.OS === 'web') {
         const anchor = document.createElement('a'); anchor.href = file.uri; anchor.download = file.name; anchor.click();
       } else {
-        const PrintModule = await import('expo-print');
-        const SharingModule = await import('expo-sharing');
-        const printed = await PrintModule.printToFileAsync({ html: `<html><body><a href="${file.uri}" download="${file.name}">Download ${file.name}</a></body></html>` });
-        await SharingModule.shareAsync(printed.uri, { dialogTitle: 'Save digital document' });
+        const localFile = new File(file.uri);
+        if (!localFile.exists || !localFile.size) throw new Error('The downloaded document is missing or empty. Please try again.');
+        await saveDocumentToAndroidDownloads(file);
+        if (!(await localFile.canPreview({ mimeType: file.mime }))) throw new Error(`No viewer is available for ${file.mime}. The file was saved in app storage.`);
+        await localFile.preview({ title: file.name, mimeType: file.mime });
       }
     } catch (error) { Alert.alert('Unable to download digital copy', error.message || 'Please try again.'); }
     finally { setDigitalDownloading(false); }
@@ -427,8 +428,10 @@ export default function DocumentRequestTrackingScreen({ onBack, onNavigate, auth
             ) : null}
             {selectedRequest.digitalCopy ? <View style={styles.detailCard}>
               <Text style={styles.sectionHeading}>Digital document</Text>
-              <Text style={styles.paymentPendingText}>{selectedRequest.digitalDeliveryStatus === 'Available' ? `Available since ${formatPhilippineDateTime(selectedRequest.digitalAvailableAt)}.` : 'The administrator will upload the document after payment is confirmed.'}</Text>
-              {selectedRequest.digitalDeliveryStatus === 'Available' ? <Pressable accessibilityRole="button" disabled={digitalDownloading} onPress={saveDigitalCopy} style={[styles.downloadButton,digitalDownloading&&styles.downloadButtonDisabled]}>{digitalDownloading?<ActivityIndicator color={C.white}/>:<Text style={styles.downloadButtonText}>Download digital copy</Text>}</Pressable> : null}
+              {selectedRequest.digitalAvailable ? <>
+                {selectedRequest.digitalAvailableAt ? <Text style={styles.paymentPendingText}>Available since {formatPhilippineDateTime(selectedRequest.digitalAvailableAt)}.</Text> : null}
+                <Pressable accessibilityRole="button" disabled={digitalDownloading} onPress={saveDigitalCopy} style={[styles.downloadButton,digitalDownloading&&styles.downloadButtonDisabled]}>{digitalDownloading?<ActivityIndicator color={C.white}/>:<Text style={styles.downloadButtonText}>Download document</Text>}</Pressable>
+              </> : <Text style={styles.paymentPendingText}>{selectedRequest.digitalDeliveryStatus === 'Pending release' ? 'Your digital copy is pending release.' : 'No digital copy available yet.'}</Text>}
             </View> : null}
             <Pressable accessibilityRole="button" onPress={() => setSelectedRequest(null)} style={styles.secondaryButton}>
               <Text style={styles.secondaryButtonText}>Back to request history</Text>

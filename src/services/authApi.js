@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
+import * as FileSystemLegacy from 'expo-file-system/legacy';
 import { fetch as expoFetch } from 'expo/fetch';
 import { base64DataUriSizeBytes, MAX_REGISTRATION_IMAGE_BYTES } from '../utils/validation';
 
@@ -436,7 +437,7 @@ export async function getAdminDocumentPaymentProof(token, requestId, paymentId) 
   if (Platform.OS === 'web') {
     let binary = '';
     for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-    return { uri: `data:${mime};base64,${btoa(binary)}`, name, mime };
+    return { uri: `data:${mime};base64,${btoa(binary)}`, name, mime, size: bytes.length };
   }
   const file = new File(Paths.cache, 'document-payment-proofs', name);
   await file.create({ intermediates: true, overwrite: true });
@@ -462,10 +463,10 @@ export async function getAdminDocumentRequestAttachment(token, requestId, attach
     throw new Error(data.error || 'Unable to load this attachment.');
   }
   const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-  const extension = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' }[mime];
+  const extension = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[mime];
   if (!extension) throw new Error('The attachment uses an unsupported file type.');
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (!bytes.length || bytes.length > 5 * 1024 * 1024) throw new Error('The attachment is empty or exceeds the 5 MB limit.');
+  if (!bytes.length || bytes.length > 25 * 1024 * 1024) throw new Error('The attachment is empty or exceeds the 25 MB limit.');
   const disposition = response.headers.get('Content-Disposition') || '';
   const originalName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || `attachment-${attachmentId}.${extension}`;
   const name = originalName.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.{2,}/g, '.').slice(0, 100);
@@ -492,6 +493,10 @@ export function confirmDocumentCashPayment(token, requestId) {
 
 export function uploadDigitalDocument(token, requestId, document) {
   return request(`/admin/document-requests/${requestId}/digital-copy`, { method: 'POST', token, body: JSON.stringify(document) });
+}
+
+export function deleteAdminDigitalDocument(token, requestId) {
+  return request(`/admin/document-requests/${requestId}/digital-copy`, { method: 'DELETE', token });
 }
 
 export function getAdminDigitalCopy(token, requestId) {
@@ -536,16 +541,63 @@ export async function downloadDigitalDocument(token, requestId, admin = false) {
     }
     return { uri: `data:${mime};base64,${btoa(binary)}`, name, mime };
   }
-  const file = new File(Paths.document, 'digital-copies', name);
+  const file = new File(Paths.cache, 'digital-copies', name);
   await file.create({ intermediates: true, overwrite: true });
   await file.write(bytes);
   if (!file.exists || !file.size) throw new Error('The document could not be saved to this device.');
   return { uri: file.uri, name, mime, size: file.size };
 }
 
+export async function saveDocumentToAndroidDownloads(file) {
+  if (Platform.OS !== 'android') return false;
+  const { StorageAccessFramework } = FileSystemLegacy;
+  const suggestedDirectory = StorageAccessFramework.getUriForDirectoryInRoot('Download');
+  const permission = await StorageAccessFramework.requestDirectoryPermissionsAsync(suggestedDirectory);
+  if (!permission.granted) throw new Error('Choose the Downloads folder to save this file.');
+  const nameWithoutExtension = file.name.replace(/\.[^.]+$/, '');
+  const savedUri = await StorageAccessFramework.createFileAsync(permission.directoryUri, nameWithoutExtension, file.mime);
+  const base64 = await FileSystemLegacy.readAsStringAsync(file.uri, { encoding: 'base64' });
+  await FileSystemLegacy.writeAsStringAsync(savedUri, base64, { encoding: 'base64' });
+  const savedFile = await FileSystemLegacy.getInfoAsync(savedUri);
+  if (!savedFile.exists || !savedFile.size) throw new Error('The file could not be verified in Downloads.');
+  return true;
+}
+
 export function getDocumentRequestReceipt(token, requestId, admin = false) {
   const path = admin ? `/admin/document-requests/${requestId}/receipt` : `/document-requests/${requestId}/receipt`;
   return request(path, { method: 'GET', token });
+}
+
+export async function downloadDocumentRequestReceipt(token, requestId, admin = false) {
+  const path = admin ? `/admin/document-requests/${requestId}/receipt.pdf` : `/document-requests/${requestId}/receipt.pdf`;
+  let response;
+  try {
+    response = await fetch(`${AUTH_API_URL}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new Error('Unable to connect to the document request service.');
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || 'Unable to download the official receipt.');
+  }
+  const mime = (response.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+  if (mime !== 'application/pdf') throw new Error('The receipt service returned an unsupported file type.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length < 8 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46 || bytes[4] !== 0x2d) {
+    throw new Error('The official receipt file is empty or invalid.');
+  }
+  const disposition = response.headers.get('Content-Disposition') || '';
+  const name = (/filename="?([^";]+)"?/i.exec(disposition)?.[1] || `receipt-${requestId}.pdf`).replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100);
+  if (Platform.OS === 'web') {
+    let binary = '';
+    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    return { uri: `data:${mime};base64,${btoa(binary)}`, name, mime };
+  }
+  const file = new File(Paths.cache, 'document-request-receipts', name);
+  await file.create({ intermediates: true, overwrite: true });
+  await file.write(bytes);
+  if (!file.exists || !file.size) throw new Error('The official receipt could not be saved to this device.');
+  return { uri: file.uri, name, mime };
 }
 
 export function registerResident(application) {

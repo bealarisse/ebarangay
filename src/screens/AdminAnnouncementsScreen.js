@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
 import { createAdminAnnouncement, deleteAdminAnnouncement, listAdminAnnouncements, setAdminAnnouncementStatus, updateAdminAnnouncement } from '../services/authApi';
 
@@ -16,6 +18,47 @@ const CATEGORIES = [
 const EVENT_CATEGORIES = ['Health Programs', 'Clean-up Drives', 'Meetings', 'Community Activities', 'Public Announcements'];
 
 const EMPTY_FORM = { title: '', description: '', category: '', date: '', imageUri: '', emergency: false, calendarEvent: false, eventDate: '', eventTime: '', eventLocation: '', eventCategory: '' };
+
+function dateValue(value) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(year, month - 1, day, 12);
+    if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) return date;
+  }
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  return today;
+}
+
+function formatDate(value) {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+}
+
+function timeValue(value) {
+  const match = value.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  const date = new Date();
+  date.setSeconds(0, 0);
+  if (match) {
+    let hours = Number(match[1]) % 12;
+    if (match[3].toUpperCase() === 'PM') hours += 12;
+    date.setHours(hours, Number(match[2]), 0, 0);
+  } else {
+    date.setHours(18, 0, 0, 0);
+  }
+  return date;
+}
+
+function formatTime(value) {
+  return value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function timeInputValue(value) {
+  const match = value.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return '';
+  let hours = Number(match[1]) % 12;
+  if (match[3].toUpperCase() === 'PM') hours += 12;
+  return `${String(hours).padStart(2, '0')}:${match[2]}`;
+}
 
 function ActionButton({ label, onPress, secondary = false, danger = false, disabled = false }) {
   return (
@@ -43,6 +86,7 @@ function AnnouncementPreview({ item }) {
         <Text style={[styles.categoryLabel, emergency && styles.emergencyText]}>{item.category || ''}</Text>
         <Text style={styles.previewTitle}>{item.title || ''}</Text>
         <Text style={styles.previewDate}>{item.date || ''}</Text>
+        {item.calendarEvent && item.eventTime ? <Text style={styles.previewDate}>{item.eventTime}</Text> : null}
         <Text style={styles.previewDescription}>{item.description || ''}</Text>
       </View>
     </View>
@@ -59,6 +103,9 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false, tok
   const [formOpen, setFormOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [errors, setErrors] = useState({});
+  const [datePickerField, setDatePickerField] = useState(null);
+  const [timePickerOpen, setTimePickerOpen] = useState(false);
+  const [imageBusy, setImageBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,6 +136,90 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false, tok
 
   const visibleItems = useMemo(() => filter === 'All' ? items : items.filter((item) => item.status === filter), [items, filter]);
   const updateForm = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+
+  const openDatePicker = (field) => {
+    if (Platform.OS === 'web') {
+      setDatePickerField(field);
+      return;
+    }
+    const value = dateValue(form[field]);
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value,
+        mode: 'date',
+        display: 'default',
+        onDismiss: () => {},
+        onValueChange: (_event, selectedDate) => {
+          if (!selectedDate) return;
+          updateForm(field, formatDate(selectedDate));
+          setErrors((current) => ({ ...current, [field]: undefined }));
+        },
+      });
+    } else {
+      setDatePickerField(field);
+    }
+  };
+
+  const selectDate = (field, selectedDate) => {
+    if (!selectedDate) return;
+    updateForm(field, formatDate(selectedDate));
+    setErrors((current) => ({ ...current, [field]: undefined }));
+  };
+
+  const openTimePicker = () => {
+    if (Platform.OS === 'web') {
+      setDatePickerField('eventTime');
+      return;
+    }
+    if (Platform.OS === 'android') {
+      DateTimePickerAndroid.open({
+        value: timeValue(form.eventTime),
+        mode: 'time',
+        display: 'default',
+        is24Hour: false,
+        onDismiss: () => {},
+        onValueChange: (_event, selectedTime) => {
+          if (selectedTime) updateForm('eventTime', formatTime(selectedTime));
+        },
+      });
+      return;
+    }
+    setTimePickerOpen(true);
+  };
+
+  const selectTime = (selectedTime) => {
+    if (selectedTime) updateForm('eventTime', formatTime(selectedTime));
+  };
+
+  const chooseAnnouncementImage = async () => {
+    if (imageBusy) return;
+    setImageBusy(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [4, 3],
+        allowsMultipleSelection: false,
+        quality: 0.2,
+        base64: true,
+      });
+      if (result.canceled) return;
+      const asset = result.assets?.[0];
+      const mime = asset?.mimeType || 'image/jpeg';
+      if (!asset?.base64 || !['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+        throw new Error('Choose a JPG, PNG, or WebP image.');
+      }
+      const imageUri = `data:${mime};base64,${asset.base64}`;
+      if (imageUri.length > 200_000) {
+        throw new Error('This image is too large to save. Choose a smaller image.');
+      }
+      updateForm('imageUri', imageUri);
+    } catch (error) {
+      Alert.alert('Unable to add image', error.message || 'Choose an image and try again.');
+    } finally {
+      setImageBusy(false);
+    }
+  };
 
   const openCreate = () => {
     setEditingId(null);
@@ -205,14 +336,17 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false, tok
             <TextInput accessibilityLabel="Announcement description" value={form.description} onChangeText={(value) => updateForm('description', value)} placeholder="Provide verified information and instructions" placeholderTextColor="#778078" style={[styles.input, styles.multilineInput]} multiline textAlignVertical="top" maxLength={1500} />
             {renderFieldError('description')}
 
-            <Text style={styles.label}>Category *</Text>
+            <Text style={styles.label}>Announcement Type *</Text>
             <View style={styles.categoryGrid}>
               {CATEGORIES.map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: form.category === category }} onPress={() => { updateForm('category', category); setErrors((current) => ({ ...current, category: undefined })); }} style={[styles.categoryOption, form.category === category && styles.categoryOptionSelected]}><Text style={[styles.categoryOptionText, form.category === category && styles.categoryOptionTextSelected]}>{category}</Text></Pressable>)}
             </View>
             {renderFieldError('category')}
 
             <Text style={styles.label}>Date *</Text>
-            <TextInput accessibilityLabel="Announcement date" value={form.date} onChangeText={(value) => updateForm('date', value)} placeholder="Enter announcement date" placeholderTextColor="#778078" style={styles.input} />
+            <Pressable accessibilityRole="button" accessibilityLabel={`Announcement date${form.date ? `, ${form.date}` : ''}`} onPress={() => openDatePicker('date')} style={[styles.input, { justifyContent: 'center' }]}>
+              {Platform.OS === 'web' && datePickerField === 'date' ? <input aria-label="Announcement date" type="date" value={form.date} onChange={(event) => { updateForm('date', event.target.value); setErrors((current) => ({ ...current, date: undefined })); }} onBlur={() => setDatePickerField(null)} autoFocus style={{ width: '100%', height: '100%', border: 0, padding: 0, background: 'transparent', color: C.text, font: 'inherit' }} /> : <Text style={{ color: form.date ? C.text : '#778078' }}>{form.date || 'Enter announcement date'}</Text>}
+            </Pressable>
+            {datePickerField === 'date' && Platform.OS !== 'web' ? <DateTimePicker value={dateValue(form.date)} mode="date" display={Platform.OS === 'ios' ? 'compact' : 'default'} onChange={(event, selectedDate) => { setDatePickerField(Platform.OS === 'ios' && event.type !== 'dismissed' ? 'date' : null); selectDate('date', selectedDate); }} /> : null}
             {renderFieldError('date')}
 
             <View style={styles.calendarEventToggle}>
@@ -224,23 +358,33 @@ export default function AdminAnnouncementsScreen({ onBack, embedded = false, tok
             </View>
             {form.calendarEvent ? <>
               <Text style={styles.label}>Event date * (YYYY-MM-DD)</Text>
-              <TextInput accessibilityLabel="Event date" value={form.eventDate} onChangeText={(value) => updateForm('eventDate', value)} placeholder="2027-06-20" placeholderTextColor="#778078" style={styles.input} autoCapitalize="none" />
+              <Pressable accessibilityRole="button" accessibilityLabel={`Event date${form.eventDate ? `, ${form.eventDate}` : ''}`} onPress={() => openDatePicker('eventDate')} style={[styles.input, { justifyContent: 'center' }]}>
+                {Platform.OS === 'web' && datePickerField === 'eventDate' ? <input aria-label="Event date" type="date" value={form.eventDate} onChange={(event) => { updateForm('eventDate', event.target.value); setErrors((current) => ({ ...current, eventDate: undefined })); }} onBlur={() => setDatePickerField(null)} autoFocus style={{ width: '100%', height: '100%', border: 0, padding: 0, background: 'transparent', color: C.text, font: 'inherit' }} /> : <Text style={{ color: form.eventDate ? C.text : '#778078' }}>{form.eventDate || '2027-06-20'}</Text>}
+              </Pressable>
+              {datePickerField === 'eventDate' && Platform.OS !== 'web' ? <DateTimePicker value={dateValue(form.eventDate)} mode="date" display={Platform.OS === 'ios' ? 'compact' : 'default'} onChange={(event, selectedDate) => { setDatePickerField(Platform.OS === 'ios' && event.type !== 'dismissed' ? 'eventDate' : null); selectDate('eventDate', selectedDate); }} /> : null}
               {renderFieldError('eventDate')}
               <Text style={styles.label}>Event time *</Text>
-              <TextInput accessibilityLabel="Event time" value={form.eventTime} onChangeText={(value) => updateForm('eventTime', value)} placeholder="6:00 PM" placeholderTextColor="#778078" style={styles.input} autoCapitalize="characters" />
+              <Pressable accessibilityRole="button" accessibilityLabel={`Event time${form.eventTime ? `, ${form.eventTime}` : ''}`} onPress={openTimePicker} style={[styles.input, { justifyContent: 'center' }]}>
+                {Platform.OS === 'web' && datePickerField === 'eventTime' ? <input aria-label="Event time" type="time" lang="en-US" step="60" value={timeInputValue(form.eventTime)} onChange={(event) => { const [hours, minutes] = event.target.value.split(':').map(Number); if (Number.isFinite(hours) && Number.isFinite(minutes)) { const selectedTime = new Date(); selectedTime.setHours(hours, minutes, 0, 0); updateForm('eventTime', formatTime(selectedTime)); } }} onBlur={() => setDatePickerField(null)} autoFocus style={{ width: '100%', height: '100%', border: 0, padding: 0, background: 'transparent', color: C.text, font: 'inherit' }} /> : <Text style={{ color: form.eventTime ? C.text : '#778078' }}>{form.eventTime || '6:00 PM'}</Text>}
+              </Pressable>
+              {timePickerOpen ? <DateTimePicker value={timeValue(form.eventTime)} mode="time" display="spinner" is24Hour={false} onChange={(event, selectedTime) => { setTimePickerOpen(Platform.OS === 'ios' && event.type !== 'dismissed'); selectTime(selectedTime); }} /> : null}
               {renderFieldError('eventTime')}
               <Text style={styles.label}>Event location *</Text>
               <TextInput accessibilityLabel="Event location" value={form.eventLocation} onChangeText={(value) => updateForm('eventLocation', value)} placeholder="Enter event location" placeholderTextColor="#778078" style={styles.input} maxLength={200} />
               {renderFieldError('eventLocation')}
-              <Text style={styles.label}>Event category *</Text>
+              <Text style={styles.label}>Calendar Event Type *</Text>
               <View style={styles.categoryGrid}>
                 {EVENT_CATEGORIES.map((category) => <Pressable key={category} accessibilityRole="button" accessibilityState={{ selected: form.eventCategory === category }} onPress={() => updateForm('eventCategory', category)} style={[styles.categoryOption, form.eventCategory === category && styles.categoryOptionSelected]}><Text style={[styles.categoryOptionText, form.eventCategory === category && styles.categoryOptionTextSelected]}>{category}</Text></Pressable>)}
               </View>
               {renderFieldError('eventCategory')}
             </> : null}
 
-            <Text style={styles.label}>Image URL (optional)</Text>
-            <TextInput accessibilityLabel="Image URL (optional)" value={form.imageUri} onChangeText={(value) => updateForm('imageUri', value)} placeholder="Enter image URL" placeholderTextColor="#778078" style={styles.input} autoCapitalize="none" />
+            <Text style={styles.label}>Upload Image (Optional)</Text>
+            {form.imageUri ? <Image accessibilityLabel="Selected announcement image preview" source={{ uri: form.imageUri }} style={styles.uploadImagePreview} resizeMode="cover" /> : null}
+            <View style={styles.imageActions}>
+              <ActionButton label={imageBusy ? 'Opening gallery…' : form.imageUri ? 'Replace image' : 'Upload image'} secondary disabled={imageBusy} onPress={chooseAnnouncementImage} />
+              {form.imageUri ? <ActionButton label="Remove image" danger secondary onPress={() => updateForm('imageUri', '')} /> : null}
+            </View>
 
             <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: form.emergency }} onPress={() => updateForm('emergency', !form.emergency)} style={styles.checkboxRow}>
               <View style={[styles.checkbox, form.emergency && styles.checkboxSelected]}>{form.emergency ? <Text style={styles.checkboxTick}>✓</Text> : null}</View>
@@ -330,6 +474,8 @@ const styles = StyleSheet.create({
   categoryOptionSelected: { borderColor: C.primary, backgroundColor: C.sage },
   categoryOptionText: { color: C.text, fontSize: 10, fontWeight: '600' },
   categoryOptionTextSelected: { color: C.primary },
+  uploadImagePreview: { width: '100%', height: 145, backgroundColor: C.sage, marginBottom: 8 },
+  imageActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   checkboxRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: C.white, borderWidth: 1, borderColor: C.border, padding: 11, marginTop: 18, marginBottom: 18 },
   checkbox: { width: 20, height: 20, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: C.muted, backgroundColor: C.white },
   checkboxSelected: { backgroundColor: C.emergency, borderColor: C.emergency },

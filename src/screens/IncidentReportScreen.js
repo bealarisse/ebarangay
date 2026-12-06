@@ -515,9 +515,6 @@ export default function IncidentReportScreen({ onBack, onViewHistory, authToken,
                 {attachment ? <ReviewRow label="Photo Attachment" value={attachment.name} /> : null}
               </View>
               {attachment ? <Image source={{ uri: attachment.data }} style={styles.reviewImage} accessibilityLabel="Selected incident photo preview" /> : null}
-              <View style={styles.notSubmittedNotice}>
-                <Text style={styles.notSubmittedText}>This report has not been submitted. No information has been sent.</Text>
-              </View>
               <View style={styles.actions}>
                 <Pressable accessibilityRole="button" onPress={() => setReviewing(false)} style={styles.secondaryButton}>
                   <Text style={styles.secondaryButtonText}>Edit Report</Text>
@@ -631,7 +628,7 @@ export default function IncidentReportScreen({ onBack, onViewHistory, authToken,
                   <Image source={{ uri: attachment.uri }} style={styles.attachmentPreview} accessibilityLabel="Selected incident photo preview" />
                   <View style={styles.attachmentCopy}>
                     <Text numberOfLines={2} style={styles.attachmentTitle}>{attachment.name}</Text>
-                    <Text style={styles.attachmentText}>Stored locally in this form preview.</Text>
+                    <Text style={styles.attachmentText}>Photo attached successfully</Text>
                     <View style={styles.attachmentActions}>
                       <Pressable accessibilityRole="button" onPress={attachPhoto} style={styles.attachmentAction}>
                         <Text style={styles.attachmentActionText}>Replace</Text>
@@ -652,7 +649,7 @@ export default function IncidentReportScreen({ onBack, onViewHistory, authToken,
                 </Pressable>
               )}
               {attachmentError ? <Text accessibilityLiveRegion="polite" style={styles.locationError}>{attachmentError}</Text> : null}
-              <Text style={styles.attachmentPrivacy}>One image maximum. The photo stays on this device.</Text>
+              <Text style={styles.attachmentPrivacy}>You may upload one photo as supporting evidence. The photo will remain stored on your device.</Text>
 
               <View style={styles.actions}>
                 <Pressable accessibilityRole="button" onPress={openReview} style={styles.primaryButton}>
@@ -731,18 +728,18 @@ const styles = StyleSheet.create({
   locationStatus: { color: COLORS.primary, fontSize: 12, lineHeight: 17, marginTop: 7 },
   locationError: { color: COLORS.alert, fontSize: 12, lineHeight: 17, marginTop: 7 },
   attachmentPlaceholder: { minHeight: 68, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, borderStyle: 'dashed', backgroundColor: COLORS.white, paddingHorizontal: 12 },
-  attachmentPreviewCard: { minHeight: 100, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white, padding: 10 },
+  attachmentPreviewCard: { minHeight: 100, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.white, padding: 10, gap: 10 },
   attachmentPreview: { width: 82, height: 82, backgroundColor: COLORS.sage },
   attachmentIcon: { color: COLORS.muted, fontSize: 22, width: 30 },
   attachmentSpinner: { width: 30 },
-  attachmentCopy: { flex: 1, paddingVertical: 10 },
+  attachmentCopy: { flex: 1, minWidth: 0, paddingVertical: 10, justifyContent: 'center' },
   attachmentTitle: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
-  attachmentText: { color: COLORS.muted, fontSize: 11, lineHeight: 15, marginTop: 2 },
-  attachmentActions: { flexDirection: 'row', gap: 18, marginTop: 7 },
-  attachmentAction: { paddingVertical: 5 },
+  attachmentText: { color: COLORS.muted, fontSize: 11, lineHeight: 15, marginTop: 5 },
+  attachmentActions: { flexDirection: 'row', gap: 24, marginTop: 9 },
+  attachmentAction: { paddingVertical: 5, paddingHorizontal: 3 },
   attachmentActionText: { color: COLORS.primary, fontSize: 12, fontWeight: '700' },
   removeAttachmentText: { color: COLORS.alert, fontSize: 12, fontWeight: '700' },
-  attachmentPrivacy: { color: COLORS.muted, fontSize: 11, lineHeight: 16, marginTop: 6 },
+  attachmentPrivacy: { color: COLORS.muted, fontSize: 11, lineHeight: 16, marginTop: 10 },
   actions: { marginTop: 23, gap: 10 },
   pressed: { opacity: 0.8 },
   primaryButton: { ...BUTTON_CONTAINER, minHeight: 52, backgroundColor: COLORS.primary, paddingHorizontal: 16 },

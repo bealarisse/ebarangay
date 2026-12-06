@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createElement, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,11 +14,14 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
+import * as FileSystemLegacy from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
-import { downloadDocumentRequestReceipt, getAdminDigitalCopy, getAdminDocumentPaymentProof, getAdminDocumentRequestAttachment, getDocumentPaymentMethods, listAdminDocumentRequestNotifications, listAdminDocumentRequests, markAdminDocumentRequestNotificationsRead, reviewDocumentPayment, updateAdminDocumentPaymentMethods, updateAdminDocumentProcessingStatus, updateAdminDocumentRequestStatus, uploadDigitalDocument } from '../services/authApi';
+import { deleteAdminDigitalDocument, downloadDocumentRequestReceipt, getAdminDigitalCopy, getAdminDocumentPaymentProof, getAdminDocumentRequestAttachment, getDocumentPaymentMethods, listAdminDocumentRequestNotifications, listAdminDocumentRequests, markAdminDocumentRequestNotificationsRead, reviewDocumentPayment, saveDocumentToAndroidDownloads, updateAdminDocumentPaymentMethods, updateAdminDocumentProcessingStatus, updateAdminDocumentRequestStatus, uploadDigitalDocument } from '../services/authApi';
 import { formatPhilippineDateTime } from '../utils/validation';
+import { createVerifiedDigitalPreview, isDigitalPreviewRetrieved } from '../utils/digitalDocumentPreview.cjs';
 
 const C = {
   background: '#F7F5EC',
@@ -145,6 +148,9 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
   const [reasonError, setReasonError] = useState('');
   const [uploading, setUploading] = useState(false);
   const [viewingCopy, setViewingCopy] = useState(false);
+  const [digitalPreview, setDigitalPreview] = useState(null);
+  const [digitalPreviewLoading, setDigitalPreviewLoading] = useState(false);
+  const [digitalPreviewVerified, setDigitalPreviewVerified] = useState(false);
   const [openingAttachmentId, setOpeningAttachmentId] = useState(null);
   const [attachmentPreview, setAttachmentPreview] = useState(null);
   const [paymentRejectMode, setPaymentRejectMode] = useState(false);
@@ -248,6 +254,37 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
   };
 
   const selectedRequest = requests.find((request) => request.id === selectedId) || null;
+  const selectedDigitalName = selectedRequest?.digitalFileName || '';
+  const selectedDigitalMime = selectedRequest?.digitalFileMimeType || '';
+  const selectedDigitalUploadedAt = selectedRequest?.digitalUploadedAt || '';
+  useEffect(() => {
+    let active = true;
+    if (!selectedRequest?.id || !selectedDigitalName) {
+      Promise.resolve().then(() => {
+        if (active) {
+          setDigitalPreview(null);
+          setDigitalPreviewVerified(false);
+          setDigitalPreviewLoading(false);
+        }
+      });
+      return () => { active = false; };
+    }
+    Promise.resolve().then(() => {
+      if (active) setDigitalPreviewLoading(true);
+      return getAdminDigitalCopy(token, selectedRequest.id);
+    }).then((file) => {
+      if (!active) return;
+      if (!file?.uri || !file?.mime || !file?.name) throw new Error('The server returned incomplete digital document information.');
+      if (selectedDigitalMime && file.mime !== selectedDigitalMime) throw new Error('The retrieved file type does not match the uploaded document.');
+      setDigitalPreview({ ...file, name: selectedDigitalName, requestId: selectedRequest.id, uploadedAt: selectedDigitalUploadedAt, mime: selectedDigitalMime || file.mime });
+    }).catch((error) => {
+      if (active) Alert.alert('Unable to preview digital copy', error.message || 'Reload the request and try again.');
+    }).finally(() => { if (active) setDigitalPreviewLoading(false); });
+    return () => { active = false; };
+  }, [selectedRequest?.id, selectedDigitalName, selectedDigitalMime, selectedDigitalUploadedAt, token]);
+
+  const previewRetrieved = isDigitalPreviewRetrieved(selectedRequest, digitalPreview);
+  const previewReady = Boolean(digitalPreviewVerified && previewRetrieved);
   const filteredRequests = useMemo(() => {
     const normalized = search.trim().toLowerCase();
     return requests.filter((request) => {
@@ -282,7 +319,7 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
     try {
       const result = await updateAdminDocumentProcessingStatus(token, selectedRequest.id, nextStatus);
       setRequests((current) => current.map((request) => request.id === selectedRequest.id
-        ? { ...request, processingStatus: result.processingStatus, timeline: [...request.timeline, { status:result.processingStatus,date:result.changedAt }] }
+        ? { ...request, processingStatus: result.processingStatus, digitalAvailable: result.processingStatus === 'Released' ? Boolean(request.digitalFileName) : false, digitalAvailableAt: result.digitalAvailableAt || null, timeline: [...request.timeline, { status:result.processingStatus,date:result.changedAt }] }
         : request));
     } catch (error) { Alert.alert('Unable to update processing status', error.message || 'Please try again.'); }
     finally { setSaving(false); }
@@ -315,47 +352,83 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
 
   const chooseDigitalFile = async () => {
     if (!selectedRequest || !selectedRequest.digitalCopy || !selectedRequest.paymentReceipt || uploading) return;
+    let uploadAttempted = false;
+    let uploadAccepted = false;
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, allowsMultipleSelection: false, quality: 1, base64: true });
-      if (result.canceled || !result.assets?.[0]?.base64) return;
-      const file = result.assets[0];
-      if ((file.fileSize || Math.ceil(file.base64.length * 0.75)) > 5 * 1024 * 1024) { Alert.alert('File too large', 'Choose an image under 5 MB.'); return; }
-      const mime = file.mimeType || 'image/jpeg';
-      if (!['image/jpeg','image/png','image/webp'].includes(mime)) { Alert.alert('Unsupported file', 'Choose a JPEG, PNG, or WebP document image.'); return; }
+      const result = await DocumentPicker.getDocumentAsync({ type: ['application/pdf','image/jpeg','image/png'], copyToCacheDirectory: true, multiple: false });
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      const file = new File(asset.uri);
+      if (!file.exists || !file.size) throw new Error('The selected file could not be read. Choose a PDF, JPG, or PNG file.');
+      if (file.size > 5 * 1024 * 1024) { Alert.alert('File too large', 'Choose a file under 5 MB.'); return; }
+      const extension = asset.name.split('.').pop()?.toLowerCase();
+      const mime = extension === 'pdf' ? 'application/pdf' : ['jpg','jpeg'].includes(extension) ? 'image/jpeg' : extension === 'png' ? 'image/png' : '';
+      if (!mime || (asset.mimeType && !['application/pdf','image/jpeg','image/png'].includes(asset.mimeType))) throw new Error('Choose a PDF, JPG, JPEG, or PNG file.');
+      const base64 = await FileSystemLegacy.readAsStringAsync(asset.uri, { encoding: 'base64' });
+      if (!base64) throw new Error('The selected file could not be read. Try selecting it again.');
       setUploading(true);
-      const uploaded = await uploadDigitalDocument(token, selectedRequest.id, { name: `Solicitation-${selectedRequest.reference}.${mime === 'image/jpeg' ? 'jpg' : mime.split('/')[1]}`, data: `data:${mime};base64,${file.base64}` });
-      setRequests((current) => current.map((request) => request.id === selectedRequest.id ? { ...request, digitalAvailable: true, digitalDeliveryStatus: uploaded.digitalDeliveryStatus, digitalAvailableAt: uploaded.digitalAvailableAt } : request));
-    } catch (error) { Alert.alert('Unable to upload digital copy', error.message || 'Please try again.'); }
+      uploadAttempted = true;
+      const uploaded = await uploadDigitalDocument(token, selectedRequest.id, { name: asset.name, data: `data:${mime};base64,${base64}` });
+      uploadAccepted = true;
+      const refreshed = await listAdminDocumentRequests(token);
+      const savedRequest = Array.isArray(refreshed?.requests) ? refreshed.requests.find((request) => request.id === selectedRequest.id) : null;
+      if (!savedRequest?.digitalFileName || !savedRequest.digitalFileMimeType || !savedRequest.digitalUploadedAt) {
+        setRequests(Array.isArray(refreshed?.requests) ? refreshed.requests : []);
+        throw new Error('The upload request completed, but the saved request does not contain complete file details. The file was not confirmed; check the request before trying another upload.');
+      }
+      if (!['application/pdf','image/jpeg','image/png'].includes(savedRequest.digitalFileMimeType)) throw new Error('The saved document has an unsupported file type and cannot be previewed.');
+
+      let preview;
+      try { preview = await getAdminDigitalCopy(token, selectedRequest.id); }
+      catch (error) { throw new Error(`The file is recorded on the request, but authenticated retrieval failed: ${error.message || 'try again after reloading the request.'}`); }
+      const verifiedPreview = createVerifiedDigitalPreview(uploaded, savedRequest, preview, selectedRequest.id);
+
+      setRequests(Array.isArray(refreshed.requests) ? refreshed.requests : []);
+      setDigitalPreview(verifiedPreview);
+      setDigitalPreviewVerified(false);
+      Alert.alert('Digital copy uploaded', `${savedRequest.digitalFileName} is stored and verified for ${selectedRequest.reference}. Inspect its preview before releasing the document.`);
+    } catch (error) {
+      const uncertainUpload = uploadAccepted || (uploadAttempted && (!error.status || error.status >= 500));
+      const title = uncertainUpload ? 'Digital copy needs verification' : 'Unable to upload digital copy';
+      const message = uncertainUpload
+        ? `${error.message || 'The upload result could not be confirmed.'} Reload this request and verify its stored document before trying another upload.`
+        : error.message || 'Please try again.';
+      Alert.alert(title, message);
+    }
     finally { setUploading(false); }
   };
 
+  const removeDigitalFile = () => {
+    if (!selectedRequest?.digitalFileName || uploading) return;
+    Alert.alert('Remove digital copy?', 'The stored file will be removed from this request. You can upload a replacement before release.', [
+      { text: 'Keep file', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: async () => {
+        setUploading(true);
+        try {
+          const result = await deleteAdminDigitalDocument(token, selectedRequest.id);
+          setRequests((current) => current.map((request) => request.id === selectedRequest.id ? { ...request, digitalAvailable: false, digitalDeliveryStatus: result.digitalDeliveryStatus, digitalAvailableAt: null, digitalUploadedAt: null, digitalFileName: '', digitalFileMimeType: '' } : request));
+        } catch (error) { Alert.alert('Unable to remove digital copy', error.message || 'Please try again.'); }
+        finally { setUploading(false); }
+      } },
+    ]);
+  };
+
   const openDigitalCopy = async () => {
-    if (!selectedRequest || viewingCopy) return;
+    if (!selectedRequest || !previewRetrieved || viewingCopy || digitalPreview?.mime !== 'application/pdf') return;
     setViewingCopy(true);
     try {
-      const file = await getAdminDigitalCopy(token, selectedRequest.id);
-      if (typeof window !== 'undefined') {
-        const link=document.createElement('a');link.href=file.uri;link.download=file.name;link.click();
-        Alert.alert('Digital document ready', `${file.name} was downloaded.`);
-      } else {
-        const localFile = new File(file.uri);
-        if (!localFile.exists || !localFile.size) throw new Error('The downloaded document is missing or empty. Please try again.');
-        let madeAvailable = false;
-        try {
-          if (await localFile.canPreview()) {
-            await localFile.preview({ title: file.name, mimeType: file.mime });
-            madeAvailable = true;
-          }
-        } catch {}
-        if (!madeAvailable && await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(localFile.uri, { dialogTitle: `Open or share ${file.name}`, mimeType: file.mime, UTI: file.mime === 'application/pdf' ? 'com.adobe.pdf' : undefined });
-          madeAvailable = true;
-        }
-        if (!madeAvailable) {
-          throw new Error('The file was saved in app storage, but no compatible viewer or sharing option is available.');
-        }
-        Alert.alert('Digital document ready', `${file.name} was downloaded and is available to open or share.`);
+      if (!digitalPreview?.uri) throw new Error('Retrieve the uploaded PDF again before previewing.');
+      if (Platform.OS === 'web') {
+        const openedWindow = window.open(digitalPreview.uri, '_blank');
+        if (!openedWindow) throw new Error('The PDF viewer was blocked. Allow pop-ups or use a browser that can preview PDF files.');
       }
+      else {
+        const localFile = new File(digitalPreview.uri);
+        if (!localFile.exists || !localFile.size) throw new Error('The preview file is missing or empty. Reload this request.');
+        if (!(await localFile.canPreview({ mimeType: digitalPreview.mime }))) throw new Error('No PDF viewer is available on this device. The file remains securely stored on the server.');
+        await localFile.preview({ title: digitalPreview.name, mimeType: digitalPreview.mime });
+      }
+      setDigitalPreviewVerified(true);
     } catch(error) { Alert.alert('Unable to load digital copy',error.message||'Please try again.'); }
     finally { setViewingCopy(false); }
   };
@@ -368,7 +441,11 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
       if (Platform.OS === 'web') {
         const link = document.createElement('a'); link.href = file.uri; link.download = file.name; link.click();
       } else {
-        await Sharing.shareAsync(file.uri, { dialogTitle: 'View or save official receipt', mimeType: file.mime, UTI: 'com.adobe.pdf' });
+        const localFile = new File(file.uri);
+        if (!localFile.exists || !localFile.size) throw new Error('The receipt was not saved correctly. Please try again.');
+        await saveDocumentToAndroidDownloads(file);
+        if (!(await localFile.canPreview({ mimeType: file.mime }))) throw new Error('No PDF viewer is available. The official receipt was downloaded to app storage.');
+        await localFile.preview({ title: file.name, mimeType: file.mime });
       }
     } catch (error) {
       Alert.alert('Unable to open receipt', error.message || 'Please try again.');
@@ -675,10 +752,29 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
                   </> : null}
                 </View>
                 {selectedRequest.digitalCopy ? <View style={styles.digitalDeliveryCard}>
-                  <Text style={styles.sectionTitle}>Digital document delivery</Text>
-                  <Text style={styles.actionHint}>{selectedRequest.digitalDeliveryStatus || 'Processing'}{selectedRequest.digitalAvailableAt ? ` ? ${formatPhilippineDateTime(selectedRequest.digitalAvailableAt)}` : ''}</Text>
-                  {selectedRequest.paymentReceipt && !selectedRequest.digitalAvailableAt ? <Pressable accessibilityRole="button" disabled={uploading} onPress={chooseDigitalFile} style={styles.cashConfirmButton}>{uploading ? <ActivityIndicator color={C.white} /> : <Text style={styles.cashConfirmText}>Upload digital document</Text>}</Pressable> : null}
-                  {selectedRequest.digitalAvailableAt ? <Pressable accessibilityRole="button" disabled={viewingCopy} onPress={openDigitalCopy} style={styles.cashConfirmButton}>{viewingCopy ? <ActivityIndicator color={C.white} /> : <Text style={styles.cashConfirmText}>View uploaded document</Text>}</Pressable> : null}
+                  <Text style={[styles.sectionTitle, styles.digitalSectionTitle]}>Digital document delivery</Text>
+                  <Text style={[styles.actionHint, styles.digitalDeliveryStatus]}>{selectedRequest.digitalDeliveryStatus || 'Processing'}{selectedRequest.digitalUploadedAt ? ` · Uploaded ${formatPhilippineDateTime(selectedRequest.digitalUploadedAt)}` : ''}</Text>
+                  {!selectedRequest.digitalFileName ? <Text style={styles.digitalPreviewStatus}>{digitalPreviewLoading ? 'Retrieving saved document…' : 'No uploaded digital copy is available to preview yet.'}</Text> : null}
+                  {selectedRequest.digitalFileName ? <>
+                    <View style={styles.digitalFileInformation}>
+                      <InfoRow label="Uploaded file" value={selectedRequest.digitalFileName} />
+                      <InfoRow label="File type" value={selectedRequest.digitalFileMimeType === 'application/pdf' ? 'PDF' : selectedRequest.digitalFileMimeType === 'image/jpeg' ? 'JPEG image' : selectedRequest.digitalFileMimeType === 'image/png' ? 'PNG image' : 'Unknown'} />
+                    </View>
+                    <Text style={styles.digitalPreviewStatus}>{digitalPreviewLoading ? 'Retrieving saved document preview…' : previewReady ? digitalPreviewVerified ? 'Preview loaded and verified' : 'Preview ready · inspect the document before release' : 'Preview unavailable · reload the request before release'}</Text>
+                    {digitalPreviewLoading ? <ActivityIndicator color={C.primary} style={styles.digitalPreviewLoader} /> : null}
+                    {previewRetrieved && digitalPreview.mime.startsWith('image/') ? <Image source={{ uri: digitalPreview.uri }} style={styles.digitalImagePreview} resizeMode="contain" accessibilityLabel={`Preview of ${digitalPreview.name}`} onLoad={() => setDigitalPreviewVerified(true)} onError={() => { setDigitalPreviewVerified(false); Alert.alert('Unable to display image', 'The uploaded image could not be rendered. Replace it or reload the request before release.'); }} /> : null}
+                    {previewRetrieved && digitalPreview.mime === 'application/pdf' && Platform.OS === 'web' ? createElement('iframe', { title: `Preview ${digitalPreview.name}`, src: digitalPreview.uri, onLoad: () => setDigitalPreviewVerified(true), style: { width: '100%', height: 460, border: '1px solid #D8DED5', backgroundColor: '#FFFFFF' } }) : null}
+                    {previewRetrieved && digitalPreview.mime === 'application/pdf' ? <View style={styles.digitalPdfFallback}>
+                      <Text style={[styles.actionHint, styles.digitalPdfInstruction]}>{Platform.OS === 'web' ? 'If the inline preview does not load, open the PDF in a separate viewer.' : 'Open the PDF in a compatible viewer to inspect and scroll through its pages.'}</Text>
+                      <Pressable accessibilityRole="button" disabled={viewingCopy} onPress={openDigitalCopy} style={[styles.cashConfirmButton, styles.digitalPdfOpenButton]}>{viewingCopy ? <ActivityIndicator color={C.white} /> : <Text style={styles.cashConfirmText}>Open PDF in viewer</Text>}</Pressable>
+                    </View> : null}
+                    <View style={[styles.actionRow, styles.digitalDocumentActions]}>
+                      {selectedRequest.processingStatus !== 'Released' ? <>
+                        <Pressable accessibilityRole="button" disabled={uploading} onPress={chooseDigitalFile} style={[styles.cashConfirmButton, styles.digitalDocumentActionButton]}>{uploading ? <ActivityIndicator color={C.white} /> : <Text style={styles.cashConfirmText}>Replace document</Text>}</Pressable>
+                        <Pressable accessibilityRole="button" disabled={uploading} onPress={removeDigitalFile} style={[styles.rejectButton, styles.digitalDocumentActionButton]}><Text style={styles.rejectButtonText}>Remove document</Text></Pressable>
+                      </> : null}
+                    </View>
+                  </> : null}
                 </View> : null}
 
                 {rejectMode ? (
@@ -707,8 +803,8 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
                       {selectedRequest.status === 'Pending' ? <ActionButton label="Under Review" onPress={() => changeStatus('Under Review')} /> : null}
                       {selectedRequest.status === 'Under Review' ? <ActionButton label="Approve" onPress={() => changeStatus('Approved')} /> : null}
                       {selectedRequest.status === 'Approved' && selectedRequest.processingStatus === 'Not Started' && (selectedRequest.paymentStatus === 'Verified' || selectedRequest.paymentStatus === 'Paid' || selectedRequest.paymentStatus === 'Not Required') ? <ActionButton label="Start Processing" onPress={() => changeProcessingStatus('Processing')} /> : null}
-                      {selectedRequest.processingStatus === 'Processing' && (!selectedRequest.digitalCopy || selectedRequest.digitalAvailableAt) ? <ActionButton label="Ready for Release" onPress={() => changeProcessingStatus('Ready for Release')} /> : null}
-                      {selectedRequest.processingStatus === 'Ready for Release' ? <ActionButton label="Released" onPress={() => changeProcessingStatus('Released')} /> : null}
+                      {selectedRequest.processingStatus === 'Processing' && (!selectedRequest.digitalCopy || previewReady) ? <ActionButton label="Ready for Release" onPress={() => changeProcessingStatus('Ready for Release')} /> : null}
+                      {selectedRequest.processingStatus === 'Ready for Release' && (!selectedRequest.digitalCopy || previewReady) ? <ActionButton label="Released" onPress={() => changeProcessingStatus('Released')} /> : null}
                       {['Pending','Under Review'].includes(selectedRequest.status) || (selectedRequest.status === 'Approved' && selectedRequest.processingStatus === 'Not Started' && ['Unpaid','Rejected','Not Required'].includes(selectedRequest.paymentStatus)) ? <Pressable accessibilityRole="button" onPress={openReject} style={styles.rejectButton}><Text style={styles.rejectButtonText}>Reject with reason</Text></Pressable> : null}
                     </View>
                   </>
@@ -834,6 +930,18 @@ const styles = StyleSheet.create({
   previewName: { color: C.text, fontSize: 11, fontWeight: '600', flex: 1 },
   closePreviewText: { color: C.primary, fontSize: 11, fontWeight: '700', padding: 4 },
   attachmentImagePreview: { width: '100%', height: 280, backgroundColor: C.white },
+  digitalDeliveryCard: { backgroundColor: C.white, borderWidth: 1, borderColor: C.border, paddingHorizontal: 14, paddingVertical: 14, marginBottom: 18 },
+  digitalSectionTitle: { marginTop: 0, marginBottom: 10 },
+  digitalDeliveryStatus: { marginTop: 0, marginBottom: 10, lineHeight: 16 },
+  digitalFileInformation: { marginTop: 2, marginBottom: 4 },
+  digitalPreviewStatus: { color: C.muted, fontSize: 10, lineHeight: 16, marginTop: 8, marginBottom: 10 },
+  digitalPreviewLoader: { marginVertical: 18 },
+  digitalImagePreview: { width: '100%', height: 420, backgroundColor: C.white, marginTop: 4, marginBottom: 14 },
+  digitalPdfFallback: { backgroundColor: C.background, borderWidth: 1, borderColor: C.border, padding: 12, marginTop: 4, marginBottom: 14 },
+  digitalPdfInstruction: { marginTop: 0, marginBottom: 10, lineHeight: 17 },
+  digitalPdfOpenButton: { marginBottom: 0 },
+  digitalDocumentActions: { alignItems: 'stretch', gap: 10, marginTop: 14, marginBottom: 0 },
+  digitalDocumentActionButton: { flex: 1, minWidth: 0, height: 46, minHeight: 46, marginBottom: 0, paddingHorizontal: 8, borderRadius: 8 },
   timelineCard: { backgroundColor: C.white, borderWidth: 1, borderColor: C.border, padding: 12, marginBottom: 14 },
   receiptCard: { backgroundColor: C.white, borderWidth: 1, borderColor: C.primary, paddingHorizontal: 11, marginBottom: 14 },
   receiptTitle: { color: C.primary, fontSize: 13, fontWeight: '700', paddingTop: 11 },

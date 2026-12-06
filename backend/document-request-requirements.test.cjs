@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { randomBytes, scryptSync } = require('node:crypto');
-const { mkdtempSync, rmSync, readdirSync } = require('node:fs');
+const { mkdtempSync, rmSync, readdirSync, existsSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
@@ -131,14 +131,18 @@ test('document requirements, private attachment validation, permissions, snapsho
   const uploadPath = join(root, 'private-uploads');
   const port = 31000 + Math.floor(Math.random() * 20000);
   const baseUrl = `http://127.0.0.1:${port}`;
-  const child = spawn(process.execPath, [backendPath], {
-    cwd: resolve(__dirname, '..'),
-    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', AUTH_DB_PATH: databasePath, AUTH_UPLOAD_DIR: uploadPath, AUTH_DEMO_ACCOUNTS: 'true' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  child.backendOutput = '';
-  child.stdout.on('data', (chunk) => { child.backendOutput += chunk.toString(); });
-  child.stderr.on('data', (chunk) => { child.backendOutput += chunk.toString(); });
+  const startBackend = () => {
+    const processHandle = spawn(process.execPath, [backendPath], {
+      cwd: resolve(__dirname, '..'),
+      env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', AUTH_DB_PATH: databasePath, AUTH_UPLOAD_DIR: uploadPath, AUTH_DEMO_ACCOUNTS: 'true' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    processHandle.backendOutput = '';
+    processHandle.stdout.on('data', (chunk) => { processHandle.backendOutput += chunk.toString(); });
+    processHandle.stderr.on('data', (chunk) => { processHandle.backendOutput += chunk.toString(); });
+    return processHandle;
+  };
+  let child = startBackend();
   t.after(async () => {
     if (child.exitCode === null) {
       child.kill('SIGTERM');
@@ -226,6 +230,7 @@ test('document requirements, private attachment validation, permissions, snapsho
   const adminPdf = await fetch(`${baseUrl}/admin/document-requests/${request.id}/attachments/${pdfAttachment.id}`, { headers: { Authorization: `Bearer ${adminLogin.data.token}` } });
   assert.equal(adminPdf.status, 200);
   assert.equal(adminPdf.headers.get('content-type'), 'application/pdf');
+  assert.equal((await fetch(`${baseUrl}/admin/document-requests/${request.id + 1}/attachments/${pdfAttachment.id}`, { headers: { Authorization: `Bearer ${adminLogin.data.token}` } })).status, 404, 'attachment lookup is bound to its document request');
 
   const earlyPayment = await api(baseUrl, `/document-requests/${request.id}/payments`, { method: 'POST', token: owner.data.token, body: { method:'GCash',referenceNumber:'GC-TEST-1',proofName:'gcash.png',proofData:png } });
   assert.equal(earlyPayment.response.status, 409, 'payment must be blocked before approval');
@@ -294,6 +299,10 @@ test('document requirements, private attachment validation, permissions, snapsho
   assert.equal((await fetch(`${baseUrl}/admin/document-requests/${request.id}/receipt.pdf`, { headers:{Authorization:`Bearer ${owner.data.token}`} })).status, 403);
   const adminReceiptPdf = await fetch(`${baseUrl}/admin/document-requests/${request.id}/receipt.pdf`, { headers:{Authorization:`Bearer ${adminLogin.data.token}`} });
   assert.equal(adminReceiptPdf.status, 200);
+  assert.equal(adminReceiptPdf.headers.get('content-type'), 'application/pdf');
+  assert.equal(Buffer.from(await adminReceiptPdf.arrayBuffer()).subarray(0, 5).toString('ascii'), '%PDF-');
+  const forbiddenAdminReceipt = await fetch(`${baseUrl}/admin/document-requests/${request.id}/receipt.pdf`, { headers:{Authorization:`Bearer ${owner.data.token}`} });
+  assert.equal(forbiddenAdminReceipt.status, 403, 'receipt PDF remains restricted to Admin on its admin route');
   const processing = await api(baseUrl, `/admin/document-requests/${request.id}/processing`, { method:'POST',token:adminLogin.data.token,body:{status:'Processing'} });
   assert.equal(processing.response.status, 200);
   assert.equal(processing.data.statusLabel, 'Processing');
@@ -439,10 +448,110 @@ test('document requirements, private attachment validation, permissions, snapsho
     ...baseRequest,
     document: 'Solicitation',
     purpose: 'Other',
+    digitalCopy: true,
     attachments: [
       { requirementId: solicitationIdRequirement.id, name: 'government-id.png', mimeType: 'image/png', data: png },
       { requirementId: optionalPdfRequirement.id, name: 'supporting-document.pdf', mimeType: 'application/pdf', data: `data:application/pdf;base64,${pdf}` },
     ],
   } });
   assert.equal(pdfSubmission.response.status, 201, JSON.stringify(pdfSubmission.data));
+  const digitalRequestId = pdfSubmission.data.id;
+  assert.equal((await api(baseUrl, `/admin/document-requests/${digitalRequestId}/status`, { method:'POST', token:adminLogin.data.token, body:{ status:'Under Review' } })).response.status, 200);
+  assert.equal((await api(baseUrl, `/admin/document-requests/${digitalRequestId}/status`, { method:'POST', token:adminLogin.data.token, body:{ status:'Approved' } })).response.status, 200);
+  const digitalPayment = await api(baseUrl, `/document-requests/${digitalRequestId}/payments`, { method:'POST', token:owner.data.token, body:{ method:'GCash', referenceNumber:'GC-DIGITAL-COPY', proofName:'digital-proof.png', proofData:png } });
+  assert.equal(digitalPayment.response.status, 201, JSON.stringify(digitalPayment.data));
+  assert.equal((await api(baseUrl, `/admin/document-requests/${digitalRequestId}/payments/${digitalPayment.data.payment.id}/review`, { method:'POST', token:adminLogin.data.token, body:{ status:'Verified' } })).response.status, 200);
+
+  const beforeUpload = await api(baseUrl, '/document-requests', { token:owner.data.token });
+  const noCopyRequest = beforeUpload.data.requests.find((request) => request.id === digitalRequestId);
+  assert.equal(noCopyRequest.digitalAvailable, false);
+  assert.equal(noCopyRequest.digitalAvailableAt, null);
+  assert.equal(noCopyRequest.digitalDeliveryStatus, 'Unavailable');
+  const beforeUploadFile = await fetch(`${baseUrl}/document-requests/${digitalRequestId}/digital-copy`, { headers:{Authorization:`Bearer ${owner.data.token}`} });
+  assert.equal(beforeUploadFile.status, 409);
+
+  const digitalFormats = [
+    { name:'signed/release.pdf', mime:'application/pdf', data:`data:application/pdf;base64,${pdf}` },
+    { name:'signed-release.png', mime:'image/png', data:png },
+    { name:'signed-release.jpg', mime:'image/jpeg', data:`data:image/jpeg;base64,${Buffer.from([0xff,0xd8,0xff,0xd9]).toString('base64')}` },
+  ];
+  const digitalDb = new DatabaseSync(databasePath);
+  for (const digitalFile of digitalFormats) {
+    const upload = await api(baseUrl, `/admin/document-requests/${digitalRequestId}/digital-copy`, { method:'POST', token:adminLogin.data.token, body:digitalFile });
+    assert.equal(upload.response.status, 201, JSON.stringify(upload.data));
+    assert.deepEqual(Object.keys(upload.data).sort(), ['digitalDeliveryStatus','digitalFileMimeType','digitalFileName','digitalFileReference','digitalUploadedAt']);
+    assert.equal(upload.data.digitalFileName, digitalFile.name);
+    assert.equal(upload.data.digitalFileMimeType, digitalFile.mime);
+    assert.ok(upload.data.digitalUploadedAt);
+    assert.equal(typeof upload.data.digitalFileReference, 'string');
+    assert.ok(upload.data.digitalFileReference.length > 0);
+    const storedDigitalFile = digitalDb.prepare('SELECT digital_file,digital_file_name,digital_file_mime_type,digital_copy FROM document_requests WHERE id=?').get(digitalRequestId);
+    assert.equal(storedDigitalFile.digital_copy, 1);
+    assert.equal(storedDigitalFile.digital_file_name, digitalFile.name);
+    assert.equal(storedDigitalFile.digital_file_mime_type, digitalFile.mime);
+    assert.equal(upload.data.digitalFileReference, storedDigitalFile.digital_file);
+    assert.equal(existsSync(join(uploadPath, storedDigitalFile.digital_file)), true);
+    const adminPreview = await fetch(`${baseUrl}/admin/document-requests/${digitalRequestId}/digital-copy/download`, { headers:{Authorization:`Bearer ${adminLogin.data.token}`} });
+    assert.equal(adminPreview.status, 200);
+    assert.equal(adminPreview.headers.get('content-type'), digitalFile.mime);
+    assert.deepEqual(Buffer.from(await adminPreview.arrayBuffer()), Buffer.from(digitalFile.data.split(',')[1], 'base64'));
+    const beforeRelease = await api(baseUrl, '/document-requests', { token:owner.data.token });
+    const pendingCopyRequest = beforeRelease.data.requests.find((request) => request.id === digitalRequestId);
+    assert.equal(pendingCopyRequest.digitalAvailable, false);
+    assert.equal(pendingCopyRequest.digitalAvailableAt, null);
+    assert.equal(pendingCopyRequest.digitalUploadedAt, upload.data.digitalUploadedAt);
+    assert.equal(pendingCopyRequest.digitalDeliveryStatus, 'Pending release');
+    const residentFile = await fetch(`${baseUrl}/document-requests/${digitalRequestId}/digital-copy`, { headers:{Authorization:`Bearer ${owner.data.token}`} });
+    assert.equal(residentFile.status, 409, 'resident cannot retrieve an uploaded document before release');
+    assert.equal((await fetch(`${baseUrl}/document-requests/${digitalRequestId}/digital-copy`, { headers:{Authorization:`Bearer ${other.data.token}`} })).status, 404);
+  }
+  child.kill('SIGTERM');
+  await Promise.race([new Promise((resolveExit) => child.once('exit', resolveExit)), new Promise((resolveTimeout) => setTimeout(resolveTimeout, 3000))]);
+  child = startBackend();
+  await waitForBackend(baseUrl, child);
+  const reopenedPreview = await fetch(`${baseUrl}/admin/document-requests/${digitalRequestId}/digital-copy/download`, { headers:{Authorization:`Bearer ${adminLogin.data.token}`} });
+  assert.equal(reopenedPreview.status, 200, 'stored digital copy remains retrievable after backend restart');
+  assert.equal(reopenedPreview.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await reopenedPreview.arrayBuffer()).byteLength, 4);
+  assert.equal((await api(baseUrl, `/admin/document-requests/${digitalRequestId}/processing`, { method:'POST', token:adminLogin.data.token, body:{status:'Processing'} })).response.status, 200);
+  const removeDigitalFile = await api(baseUrl, `/admin/document-requests/${digitalRequestId}/digital-copy`, { method:'DELETE', token:adminLogin.data.token });
+  assert.equal(removeDigitalFile.response.status, 200);
+  const missingRelease = await api(baseUrl, `/admin/document-requests/${digitalRequestId}/processing`, { method:'POST', token:adminLogin.data.token, body:{status:'Ready for Release'} });
+  assert.equal(missingRelease.response.status, 409, 'Admin cannot proceed to release without an uploaded file');
+  const invalidFileName = 'invalid-digital-copy-test.pdf';
+  writeFileSync(join(uploadPath, invalidFileName), Buffer.from('not a PDF'));
+  digitalDb.prepare('UPDATE document_requests SET digital_file=?,digital_file_name=?,digital_file_mime_type=? WHERE id=?').run(invalidFileName, invalidFileName, 'application/pdf', digitalRequestId);
+  const invalidFileRequests = await api(baseUrl, '/document-requests', { token:owner.data.token });
+  const invalidFileRequest = invalidFileRequests.data.requests.find((request) => request.id === digitalRequestId);
+  assert.equal(invalidFileRequest.digitalAvailable, false);
+  assert.equal(invalidFileRequest.digitalUploadedAt, null);
+  const invalidFileDownload = await fetch(`${baseUrl}/document-requests/${digitalRequestId}/digital-copy`, { headers:{Authorization:`Bearer ${owner.data.token}`} });
+  assert.equal(invalidFileDownload.status, 409, 'resident remains blocked before release even when the stored file is invalid');
+  const invalidAdminDownload = await fetch(`${baseUrl}/admin/document-requests/${digitalRequestId}/digital-copy/download`, { headers:{Authorization:`Bearer ${adminLogin.data.token}`} });
+  assert.equal(invalidAdminDownload.status, 404, 'invalid stored file content is not returned as a successful download');
+  assert.equal((await api(baseUrl, `/admin/document-requests/${digitalRequestId}/processing`, { method:'POST', token:adminLogin.data.token, body:{status:'Ready for Release'} })).response.status, 409);
+  const replacementUpload = await api(baseUrl, `/admin/document-requests/${digitalRequestId}/digital-copy`, { method:'POST', token:adminLogin.data.token, body:digitalFormats[0] });
+  assert.equal(replacementUpload.response.status, 201, 'Admin can upload a replacement before release');
+  assert.equal((await api(baseUrl, `/admin/document-requests/${digitalRequestId}/processing`, { method:'POST', token:adminLogin.data.token, body:{status:'Ready for Release'} })).response.status, 200);
+  assert.equal((await api(baseUrl, `/admin/document-requests/${digitalRequestId}/processing`, { method:'POST', token:adminLogin.data.token, body:{status:'Released'} })).response.status, 200);
+  const releasedFile = await fetch(`${baseUrl}/document-requests/${digitalRequestId}/digital-copy`, { headers:{Authorization:`Bearer ${owner.data.token}`} });
+  assert.equal(releasedFile.status, 200, 'resident can retrieve the correct uploaded document after release');
+  assert.equal(releasedFile.headers.get('content-type'), 'application/pdf');
+  const afterRelease = await api(baseUrl, '/document-requests', { token:owner.data.token });
+  const availableRequest = afterRelease.data.requests.find((request) => request.id === digitalRequestId);
+  assert.equal(availableRequest.digitalAvailable, true);
+  assert.equal(availableRequest.digitalDeliveryStatus, 'Available');
+  assert.ok(availableRequest.digitalAvailableAt);
+
+  const missingFileName = 'missing-digital-copy-test.pdf';
+  digitalDb.prepare('UPDATE document_requests SET digital_file=?,digital_file_name=? WHERE id=?').run(missingFileName, 'missing.pdf', digitalRequestId);
+  const missingFileResponse = await api(baseUrl, '/document-requests', { token:owner.data.token });
+  const missingFileRequest = missingFileResponse.data.requests.find((request) => request.id === digitalRequestId);
+  assert.equal(missingFileRequest.digitalAvailable, false);
+  assert.equal(missingFileRequest.digitalAvailableAt, null);
+  assert.equal(missingFileRequest.digitalDeliveryStatus, 'Unavailable');
+  const missingFileDownload = await fetch(`${baseUrl}/document-requests/${digitalRequestId}/digital-copy`, { headers:{Authorization:`Bearer ${owner.data.token}`} });
+  assert.equal(missingFileDownload.status, 404);
+  digitalDb.prepare('UPDATE document_requests SET digital_file=?,digital_file_name=? WHERE id=?').run(null, null, digitalRequestId);
+  digitalDb.close();
 });

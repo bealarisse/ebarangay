@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { BUTTON_CONTAINER } from '../styles/buttonLayout';
 import { listAnnouncements } from '../services/authApi';
 import { BottomNavigation } from './HomeScreen';
@@ -192,6 +192,7 @@ export default function AnnouncementsScreen({ onBack, announcementData, announce
                 <View style={styles.detailStatusRow}><Text style={[styles.categoryLabel, selectedAnnouncement.category === 'Emergency Alerts' && styles.emergencyText]}>{selectedAnnouncement.category}</Text><StatusBadge status={selectedAnnouncement.status} /></View>
                 <Text style={styles.detailTitle}>{selectedAnnouncement.title}</Text>
                 <Text style={styles.date}>{selectedAnnouncement.date}</Text>
+                {selectedAnnouncement.imageUri ? <Image accessibilityLabel="Announcement image" source={{ uri: selectedAnnouncement.imageUri }} style={styles.detailImage} resizeMode="cover" /> : null}
                 <Text style={styles.detailBody}>{selectedAnnouncement.details}</Text>
                 {selectedAnnouncement.instructions ? <View style={styles.instructionsBlock}><Text style={styles.detailSectionTitle}>Instructions</Text><Text style={styles.detailSectionText}>{selectedAnnouncement.instructions}</Text></View> : null}
                 {selectedAnnouncement.attachments?.length ? <View style={styles.attachmentsBlock}><Text style={styles.detailSectionTitle}>Attachments</Text>{selectedAnnouncement.attachments.map((attachment, index) => { const label = typeof attachment === 'string' ? attachment : attachment.name || attachment.label || attachment.title || 'Attachment'; return <Text key={`${label}-${index}`} style={styles.detailSectionText}>{label}</Text>; })}</View> : null}
@@ -255,6 +256,7 @@ const styles = StyleSheet.create({
   emergencyDetailBanner: { backgroundColor: C.emergency, padding: 9, marginBottom: 14 },
   detailStatusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   detailTitle: { color: C.text, fontSize: 21, lineHeight: 27, fontWeight: '700', marginTop: 7 },
+  detailImage: { width: '100%', height: 190, backgroundColor: C.sage, marginTop: 14 },
   detailBody: { color: C.text, fontSize: 14, lineHeight: 22, marginTop: 18 },
   instructionsBlock: { marginTop: 18 },
   attachmentsBlock: { marginTop: 18 },

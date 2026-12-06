@@ -217,7 +217,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
       let attachmentData;
       if (Platform.OS === 'web') {
         let base64;
-        if (asset.base64) base64 = asset.base64;
+        if (asset.base64) base64 = asset.base64.replace(/^data:[^,]*;base64,/i, '');
         else if (asset.file) {
           const bytes = new Uint8Array(await asset.file.arrayBuffer());
           let binary = '';
@@ -367,7 +367,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
                       <Text style={s.reviewAttachmentTitle}>Attachments</Text>
                       {selectedDocument.requirements.map((requirement) => attachments[requirement.id] ? <Text key={requirement.id} style={s.reviewAttachmentName}>{requirement.name}: {attachments[requirement.id].name}</Text> : null)}
                     </View> : null}
-                    <ReviewRow label="Estimated processing time" value={selectedDocument?.processingTime || 'Not configured'} />
+                    <ReviewRow label="Estimated processing time" value={selectedDocument?.processingTime || '1–2 days'} />
                     <View style={s.reviewDivider} />
                     <ReviewRow label="Fee if approved" value={formatPeso(selectedTotalFeeCents/100)} emphasis />
                   </View>
@@ -390,7 +390,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
                       {selectedDocument?.description ? <Text style={s.selectedDescription}>{selectedDocument.description}</Text> : null}
                       <View style={s.processingEstimate}>
                         <Text style={s.processingLabel}>Estimated processing time</Text>
-                        <Text style={s.processing}>{selectedDocument?.processingTime || 'Not configured'}</Text>
+                        <Text style={s.processing}>{selectedDocument?.processingTime || '1–2 days'}</Text>
                       </View>
                     </View>
                   </View>
@@ -447,7 +447,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
                   <View style={s.cashMethodCard}><Text style={s.paymentName}>Physical copy · Mandatory</Text><Text style={s.paymentDetail}>Collect your printed document at the barangay hall.</Text></View>
                   {selectedDocument?.digitalAvailable ? (
                     <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: digitalCopy }} onPress={() => setDigitalCopy((value) => !value)} style={[s.cashMethodCard, digitalCopy && s.optionSelectedCard]}>
-                      <Text style={s.paymentName}>☐  Add digital copy · {selectedDocument.digitalFee}</Text><Text style={s.paymentDetail}>Optional PDF copy. Extra charge is shown in the total before confirmation.</Text>
+                      <Text style={s.paymentName}>{digitalCopy ? '✓' : '☐'}  Add digital copy · {selectedDocument.digitalFee}</Text><Text style={s.paymentDetail}>Optional PDF copy. Extra charge is shown in the total before confirmation.</Text>
                     </Pressable>
                   ) : null}
 
@@ -459,7 +459,7 @@ export default function RequestDocumentsScreen({ onBack, onNavigate, authToken, 
                     <ReviewRow label="Payment due now" value={formatPeso(0)} emphasis />
                   </View>
                   <Text style={s.totalCaption}>Payment is requested only after Admin approval.</Text>
-                  <Text style={s.processingNotice}>Estimated processing time: {selectedDocument?.processingTime || 'not configured'}.</Text>
+                  <Text style={s.processingNotice}>Estimated processing time: {selectedDocument?.processingTime || '1–2 days'}.</Text>
                   <Pressable accessibilityRole="button" onPress={reviewRequest} style={s.proceedButton}><Text style={s.proceedText}>Review Request</Text></Pressable>
                   <Pressable accessibilityRole="button" onPress={cancelRequest} style={s.cancelButton}><Text style={s.cancelText}>Cancel request</Text></Pressable>
                 </ScrollView>

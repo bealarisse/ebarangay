@@ -13,7 +13,7 @@ const { dirname, resolve, isAbsolute, relative, sep } = require('node:path');
 
 const scryptAsync = promisify(scrypt);
 const PORT = Number(process.env.PORT || 3000);
-const API_BUILD = 'announcement-calendar-projection-v1';
+const API_BUILD = 'digital-copy-persistence-v2';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 let DB_PATH = resolve(process.env.AUTH_DB_PATH || `${__dirname}/data/auth.sqlite`);
@@ -96,6 +96,31 @@ function readPrivateUpload(name) {
   } finally {
     if (descriptor !== undefined) closeSync(descriptor);
   }
+}
+
+function getDigitalDocumentMime(record) {
+  if (['application/pdf','image/jpeg','image/png','image/webp'].includes(record?.digital_file_mime_type)) return record.digital_file_mime_type;
+  const extension = (record?.digital_file_name || '').split('.').pop().toLowerCase();
+  return extension === 'pdf' ? 'application/pdf'
+    : ['jpg','jpeg'].includes(extension) ? 'image/jpeg'
+      : extension === 'png' ? 'image/png'
+        : extension === 'webp' ? 'image/webp' : '';
+}
+
+function readValidDigitalUpload(record) {
+  const bytes = readPrivateUpload(record?.digital_file);
+  if (!bytes?.length || bytes.length > 5 * 1024 * 1024) return null;
+  const mime = getDigitalDocumentMime(record);
+  const valid = mime === 'application/pdf'
+    ? bytes.subarray(0,5).toString('ascii') === '%PDF-'
+    : mime === 'image/jpeg'
+      ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      : mime === 'image/png'
+        ? bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+        : mime === 'image/webp'
+          ? bytes.subarray(0,4).toString('ascii') === 'RIFF' && bytes.subarray(8,12).toString('ascii') === 'WEBP'
+          : false;
+  return valid ? bytes : null;
 }
 
 function acquireDatabaseInstanceLock() {
@@ -549,7 +574,9 @@ for (const statement of [
   'ALTER TABLE document_requests ADD COLUMN digital_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (digital_fee_cents >= 0)',
   'ALTER TABLE document_requests ADD COLUMN digital_file TEXT',
   'ALTER TABLE document_requests ADD COLUMN digital_file_name TEXT',
+  'ALTER TABLE document_requests ADD COLUMN digital_file_mime_type TEXT',
   'ALTER TABLE document_requests ADD COLUMN digital_uploaded_at TEXT',
+  'ALTER TABLE document_requests ADD COLUMN digital_released_at TEXT',
   'ALTER TABLE payment_receipts ADD COLUMN physical_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (physical_fee_cents >= 0)',
   'ALTER TABLE payment_receipts ADD COLUMN digital_copy INTEGER NOT NULL DEFAULT 0 CHECK (digital_copy IN (0,1))',
   'ALTER TABLE payment_receipts ADD COLUMN digital_fee_cents INTEGER NOT NULL DEFAULT 0 CHECK (digital_fee_cents >= 0)',
@@ -557,6 +584,12 @@ for (const statement of [
   'ALTER TABLE payment_receipts ADD COLUMN receipt_issued_at TEXT',
 ]) { try { db.exec(statement); } catch (error) { if (!/duplicate column/i.test(error.message)) throw error; } }
 try { db.exec("ALTER TABLE document_requests ADD COLUMN processing_status TEXT NOT NULL DEFAULT 'Not Started'"); } catch (error) { if (!/duplicate column/i.test(error.message)) throw error; }
+for (const row of db.prepare("SELECT id,digital_file,digital_file_name,digital_file_mime_type FROM document_requests WHERE digital_file IS NOT NULL AND coalesce(digital_file_mime_type,'')=''").all()) {
+  const inferredMime = getDigitalDocumentMime(row);
+  if (inferredMime && readValidDigitalUpload({ ...row, digital_file_mime_type: inferredMime })) {
+    db.prepare('UPDATE document_requests SET digital_file_mime_type=? WHERE id=? AND digital_file=?').run(inferredMime,row.id,row.digital_file);
+  }
+}
 db.exec('UPDATE document_requests SET physical_fee_cents=fee_cents WHERE physical_fee_cents=0 AND fee_cents>0 AND digital_copy=0');
 db.exec('UPDATE payment_receipts SET physical_fee_cents=amount_cents WHERE physical_fee_cents=0 AND amount_cents>0 AND digital_copy=0');
 db.exec(`CREATE TABLE IF NOT EXISTS document_payment_methods (
@@ -1028,6 +1061,15 @@ function mapDocumentRequest(row, history = []) {
     : row.status === 'Approved' && row.fee_cents > 0 && paymentStatus !== 'Verified' && !row.receipt_id ? 'Approved - Awaiting Payment'
       : row.status === 'Ready for Pickup' ? 'Ready for Release'
         : row.status === 'Completed' ? 'Released' : row.status;
+  const digitalFileExists = Boolean(row.digital_file && readValidDigitalUpload(row));
+  const digitalAvailable = Boolean(row.digital_copy && digitalFileExists && row.processing_status === 'Released');
+  const digitalDeliveryStatus = !row.digital_copy
+    ? 'Not included'
+    : !digitalFileExists
+      ? 'Unavailable'
+      : row.processing_status === 'Released'
+        ? 'Available'
+        : 'Pending release';
   return {
     id: row.id,
     reference,
@@ -1041,9 +1083,12 @@ function mapDocumentRequest(row, history = []) {
     physicalFee: row.physical_fee_cents / 100,
     digitalCopy: Boolean(row.digital_copy),
     digitalFee: row.digital_fee_cents / 100,
-    digitalAvailable: Boolean(row.digital_copy && row.digital_file),
-    digitalDeliveryStatus: row.digital_copy ? (row.digital_file ? 'Available' : 'Processing') : 'Not included',
-    digitalAvailableAt: row.digital_uploaded_at || null,
+    digitalAvailable,
+    digitalDeliveryStatus,
+    digitalAvailableAt: digitalAvailable ? row.digital_released_at || row.digital_uploaded_at || null : null,
+    digitalUploadedAt: digitalFileExists ? row.digital_uploaded_at || null : null,
+    digitalFileName: digitalFileExists ? row.digital_file_name || '' : '',
+    digitalFileMimeType: digitalFileExists ? row.digital_file_mime_type || '' : '',
     status: row.status,
     statusLabel,
     processingStatus: row.processing_status || (row.status === 'Ready for Pickup' ? 'Ready for Release' : row.status === 'Completed' ? 'Released' : 'Not Started'),
@@ -1693,7 +1738,7 @@ async function handle(req, res) {
   }
   if (req.method === 'POST' && url.pathname === '/admin/announcements') {
     const session=getSession(req);if(!session||session.role!=='admin'){sendJson(res,403,{error:'Administrator access is required.'});return;}
-    let body;try{body=await readJson(req);}catch{sendJson(res,400,{error:'Invalid announcement.'});return;}
+    let body;try{body=await readJson(req,256*1024);}catch{sendJson(res,400,{error:'Invalid announcement.'});return;}
     const categories=['Emergency Alerts','Class Suspensions','Health Advisories','Community Activities','Clean-up Drives','General Announcements'];
     const calendarFields=normalizeAnnouncementCalendarFields(body);
     if(!validText(body.title,100)||!validText(body.description,1500)||!categories.includes(body.category)||!validText(body.date,100)|| (body.imageUri!==undefined&&(typeof body.imageUri!=='string'||body.imageUri.length>200000)) || (body.emergency!==undefined&&typeof body.emergency!=='boolean') || (body.status!==undefined&&!['Draft','Published'].includes(body.status)) || !calendarFields){sendJson(res,400,{error:'Complete the announcement details and, for calendar events, provide a valid event date, time, location, and category.'});return;}
@@ -1704,7 +1749,7 @@ async function handle(req, res) {
   const adminAnnouncementRoute=/^\/admin\/announcements\/(\d+)$/.exec(url.pathname);
   if(adminAnnouncementRoute&&req.method==='PATCH'){
     const session=getSession(req);if(!session||session.role!=='admin'){sendJson(res,403,{error:'Administrator access is required.'});return;}
-    let body;try{body=await readJson(req);}catch{sendJson(res,400,{error:'Invalid announcement update.'});return;}
+    let body;try{body=await readJson(req,256*1024);}catch{sendJson(res,400,{error:'Invalid announcement update.'});return;}
     const existing=db.prepare('SELECT * FROM announcements WHERE id=?').get(Number(adminAnnouncementRoute[1]));if(!existing){sendJson(res,404,{error:'Announcement not found.'});return;}
     const next={title:body.title??existing.title,description:body.description??existing.description,category:body.category??existing.category,date:body.date??existing.display_date,imageUri:body.imageUri??existing.image_uri,emergency:body.emergency??Boolean(existing.emergency)};
     const calendarFields=normalizeAnnouncementCalendarFields(body,existing);
@@ -1738,7 +1783,12 @@ async function handle(req, res) {
   }
   if (req.method === 'GET' && url.pathname === '/admin/events') {
     const session=getSession(req);if(!session||session.role!=='admin'){sendJson(res,403,{error:'Administrator access is required.'});return;}
-    const rows=db.prepare('SELECT * FROM community_events ORDER BY event_date,event_time,id').all();sendJson(res,200,{events:rows.map(mapEvent)});return;
+    const rows=db.prepare('SELECT * FROM community_events').all();
+    const announcementRows=db.prepare("SELECT id,title,description,event_date,event_time,event_location,event_category,created_at,updated_at FROM announcements WHERE status='Published' AND calendar_event=1 AND event_date IS NOT NULL AND event_time IS NOT NULL AND event_location IS NOT NULL AND event_category IS NOT NULL").all()
+      .filter((row)=>validEventDate(row.event_date)&&Boolean(normalizeEventTime(row.event_time))&&validText(row.event_location,200)&&['Health Programs','Clean-up Drives','Meetings','Community Activities','Public Announcements'].includes(row.event_category));
+    const events=[...rows.map(mapEvent),...announcementRows.map(mapAnnouncementCalendarEvent)]
+      .sort((left,right)=>left.date.localeCompare(right.date)||left.time.localeCompare(right.time)||String(left.id).localeCompare(String(right.id)));
+    sendJson(res,200,{events});return;
   }
   if (req.method === 'POST' && url.pathname === '/admin/events') {
     const session=getSession(req);if(!session||session.role!=='admin'){sendJson(res,403,{error:'Administrator access is required.'});return;}
@@ -2248,14 +2298,15 @@ async function handle(req, res) {
       if(!paid)return {error:'Verify or record payment before processing this document.'};
       const allowed={ 'Not Started':['Processing'], Processing:['Ready for Release'], 'Ready for Release':['Released'], Released:[] };
       if(!allowed[record.processing_status]?.includes(body.status))return {error:`Cannot change ${record.processing_status} to ${body.status}.`};
-      if(body.status==='Ready for Release'&&record.digital_copy&&!record.digital_file)return {error:'Upload the requested digital copy before marking this request ready for release.'};
-      db.prepare('UPDATE document_requests SET processing_status=? WHERE id=?').run(body.status,requestId);
+      if(body.status==='Ready for Release'&&record.digital_copy&&!readValidDigitalUpload(record))return {error:'Upload a valid digital copy before marking this request ready for release.'};
+      if(body.status==='Released'&&record.digital_copy&&!readValidDigitalUpload(record))return {error:'Upload a valid digital copy before releasing this request.'};
+      db.prepare('UPDATE document_requests SET processing_status=?,digital_released_at=CASE WHEN ?=\'Released\' AND digital_copy=1 THEN ? WHEN ?<>\'Released\' THEN NULL ELSE digital_released_at END WHERE id=?').run(body.status,body.status,changedAt,body.status,requestId);
       db.prepare('INSERT INTO document_request_status_history(request_id,status,reason,changed_by,changed_at) VALUES(?,?,?,?,?)').run(requestId,body.status,'',session.id,changedAt);
       recordActivity({actorId:session.id,entityType:'document_request',entityId:requestId,action:`document-${body.status.toLowerCase().replace(/[^a-z]+/g,'-')}`,title:`Document ${body.status.toLowerCase()}`,status:body.status,meta:record.resident_name,occurredAt:changedAt,details:[{label:'Document',value:record.document_name},{label:'Status',value:body.status}]});
       return {status:body.status};
     });
     if(result.error){sendJson(res,result.error==='not-found'?404:409,{error:result.error});return;}
-    sendJson(res,200,{status:'Approved',statusLabel:result.status,processingStatus:result.status,changedAt});return;
+    sendJson(res,200,{status:'Approved',statusLabel:result.status,processingStatus:result.status,changedAt,digitalAvailableAt:result.status==='Released'?changedAt:null});return;
   }
   const cashReceiptRoute = /^\/admin\/document-requests\/(\d+)\/confirm-cash-payment$/.exec(url.pathname);
   if (cashReceiptRoute && req.method === 'POST') {
@@ -2301,13 +2352,19 @@ async function handle(req, res) {
     if(!session||session.role!=='admin'){sendJson(res,403,{error:'Administrator access is required.'});return;}
     let body;try{body=await readJson(req,8*1024*1024);}catch(error){sendJson(res,error.message==='Request body too large'?413:400,{error:'Invalid digital document upload.'});return;}
     if(!validText(body.name,200)){sendJson(res,400,{error:'Provide a valid document filename.'});return;}
-    const imageData=typeof body.data==='string'&&body.data.startsWith('data:application/pdf;base64,')?body.data.replace(/^data:application\/pdf;base64,/,''):null;
-    const imageMatch=typeof body.data==='string'?/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(body.data):null;
-    const payload=imageData||imageMatch?.[2];
-    const ext=imageData?'pdf':imageMatch?(imageMatch[1]==='jpeg'?'jpg':imageMatch[1]):null;
-    if(!payload||!ext){sendJson(res,400,{error:'Digital copies must be PDF, JPEG, PNG, or WebP files.'});return;}
+    const dataMatch=typeof body.data==='string'?/^data:(application\/pdf|image\/(?:jpeg|jpg|png));base64,([A-Za-z0-9+/=]+)$/.exec(body.data):null;
+    const payload=dataMatch?.[2];
+    const mime=dataMatch?.[1]==='image/jpg'?'image/jpeg':dataMatch?.[1]||'';
+    const ext=mime==='application/pdf'?'pdf':mime==='image/jpeg'?'jpg':mime==='image/png'?'png':null;
+    if(!payload||!ext){sendJson(res,400,{error:'Digital copies must be PDF, JPG, JPEG, or PNG files.'});return;}
     const fileBytes=Buffer.from(payload,'base64');
     if(!fileBytes.length||fileBytes.length>5*1024*1024){sendJson(res,400,{error:'Digital copy must be under 5 MB.'});return;}
+    const signatureValid=mime==='application/pdf'
+      ? fileBytes.subarray(0,5).toString('ascii')==='%PDF-'
+      : mime==='image/jpeg'
+        ? fileBytes[0]===0xff&&fileBytes[1]===0xd8&&fileBytes[2]===0xff
+        : fileBytes[0]===0x89&&fileBytes[1]===0x50&&fileBytes[2]===0x4e&&fileBytes[3]===0x47;
+    if(!signatureValid){sendJson(res,400,{error:'The selected file content does not match its PDF or image type.'});return;}
     const requestId=Number(uploadDigitalDocumentRoute[1]);
     const requestRow=db.prepare(`SELECT d.id,d.status,d.digital_copy,d.processing_status,p.payment_status AS payment_receipt,
       (SELECT status FROM document_request_payments WHERE request_id=d.id ORDER BY id DESC LIMIT 1) AS payment_submission_status
@@ -2315,17 +2372,45 @@ async function handle(req, res) {
     if(!requestRow){sendJson(res,404,{error:'Document request not found.'});return;}
     if(!requestRow.digital_copy||(!requestRow.payment_receipt&&requestRow.payment_submission_status!=='Verified')){sendJson(res,409,{error:'A verified payment for a digital Solicitation request is required before upload.'});return;}
     if(requestRow.status==='Rejected'||requestRow.processing_status==='Released'){sendJson(res,409,{error:'This request can no longer receive a digital copy.'});return;}
-    const safeName=body.name.replace(/[\\/\r\n]/g,'_').slice(0,200)||`digital-copy.${ext}`;
+    const originalName=body.name;
+    const originalExtension=originalName.trim().split('.').pop().toLowerCase();
+    if(originalExtension!==ext && !(mime==='image/jpeg'&&originalExtension==='jpeg')){sendJson(res,400,{error:'The filename extension must match the selected file type.'});return;}
     const fileName=`document-${randomBytes(24).toString('hex')}.${ext}`;
     writeFileSync(resolve(PRIVATE_UPLOAD_DIR,fileName),fileBytes,{flag:'wx',mode:0o600});
-    let uploadedAt;
+    let uploadedAt;let previousFile;let storedFile;
     try {
       uploadedAt=new Date().toISOString();
-      withTransaction(()=>{
-        db.prepare('UPDATE document_requests SET digital_file=?,digital_file_name=?,digital_uploaded_at=? WHERE id=?').run(fileName,safeName,uploadedAt,requestId);
+      storedFile=withTransaction(()=>{
+        previousFile=db.prepare('SELECT digital_file FROM document_requests WHERE id=?').get(requestId)?.digital_file;
+        db.prepare('UPDATE document_requests SET digital_file=?,digital_file_name=?,digital_file_mime_type=?,digital_uploaded_at=?,digital_released_at=NULL WHERE id=?').run(fileName,originalName,mime,uploadedAt,requestId);
+        const persisted=db.prepare('SELECT digital_file,digital_file_name,digital_file_mime_type,digital_uploaded_at FROM document_requests WHERE id=?').get(requestId);
+        const storedBytes=readValidDigitalUpload(persisted);
+        if(persisted?.digital_file!==fileName||persisted.digital_file_name!==originalName||persisted.digital_file_mime_type!==mime||persisted.digital_uploaded_at!==uploadedAt||!storedBytes||!storedBytes.equals(fileBytes)){
+          throw new Error('Stored digital document metadata could not be verified.');
+        }
+        return persisted;
       });
     } catch(error) { try{unlinkSync(resolve(PRIVATE_UPLOAD_DIR,fileName));}catch{} throw error; }
-    sendJson(res,201,{digitalDeliveryStatus:'Available',digitalAvailableAt:uploadedAt});return;
+    if(previousFile&&previousFile!==fileName){const oldPath=resolvePrivateUploadPath(previousFile);if(oldPath){try{unlinkSync(oldPath);}catch{}}}
+    sendJson(res,201,{
+      digitalDeliveryStatus:'Pending release',
+      digitalUploadedAt:storedFile.digital_uploaded_at,
+      digitalFileName:storedFile.digital_file_name,
+      digitalFileMimeType:storedFile.digital_file_mime_type,
+      digitalFileReference:storedFile.digital_file,
+    });return;
+  }
+  const deleteDigitalCopyRoute=/^\/admin\/document-requests\/(\d+)\/digital-copy$/.exec(url.pathname);
+  if(deleteDigitalCopyRoute&&req.method==='DELETE'){
+    const session=getSession(req);
+    if(!session||session.role!=='admin'){sendJson(res,403,{error:'Administrator access is required.'});return;}
+    const requestId=Number(deleteDigitalCopyRoute[1]);
+    const record=db.prepare('SELECT id,digital_file,processing_status FROM document_requests WHERE id=?').get(requestId);
+    if(!record){sendJson(res,404,{error:'Document request not found.'});return;}
+    if(record.processing_status==='Released'){sendJson(res,409,{error:'A released digital copy cannot be removed.'});return;}
+    withTransaction(()=>db.prepare('UPDATE document_requests SET digital_file=NULL,digital_file_name=NULL,digital_file_mime_type=NULL,digital_uploaded_at=NULL,digital_released_at=NULL WHERE id=?').run(requestId));
+    if(record.digital_file){const oldPath=resolvePrivateUploadPath(record.digital_file);if(oldPath){try{unlinkSync(oldPath);}catch{}}}
+    sendJson(res,200,{digitalDeliveryStatus:'Unavailable',digitalAvailableAt:null});return;
   }
   const residentDigitalCopyRoute=/^\/document-requests\/(\d+)\/digital-copy$/.exec(url.pathname);
   const adminDigitalCopyRoute=/^\/admin\/document-requests\/(\d+)\/digital-copy$/.exec(url.pathname);
@@ -2336,14 +2421,15 @@ async function handle(req, res) {
     if(adminDigitalCopyRoute&&session.role!=='admin'){sendJson(res,403,{error:'Administrator access is required.'});return;}
     const requestId=Number((residentDigitalCopyRoute||adminDigitalCopyRoute)[1]);
     const row=residentDigitalCopyRoute
-      ? db.prepare("SELECT d.digital_file,d.digital_file_name,d.digital_copy,p.payment_status,(SELECT status FROM document_request_payments WHERE request_id=d.id ORDER BY id DESC LIMIT 1) AS payment_submission_status FROM document_requests d LEFT JOIN payment_receipts p ON p.request_id=d.id WHERE d.id=? AND d.resident_id=?").get(requestId,session.id)
-      : db.prepare("SELECT d.digital_file,d.digital_file_name,d.digital_copy,p.payment_status,(SELECT status FROM document_request_payments WHERE request_id=d.id ORDER BY id DESC LIMIT 1) AS payment_submission_status FROM document_requests d LEFT JOIN payment_receipts p ON p.request_id=d.id WHERE d.id=?").get(requestId);
+      ? db.prepare("SELECT d.digital_file,d.digital_file_name,d.digital_file_mime_type,d.digital_copy,d.processing_status,p.payment_status,(SELECT status FROM document_request_payments WHERE request_id=d.id ORDER BY id DESC LIMIT 1) AS payment_submission_status FROM document_requests d LEFT JOIN payment_receipts p ON p.request_id=d.id WHERE d.id=? AND d.resident_id=?").get(requestId,session.id)
+      : db.prepare("SELECT d.digital_file,d.digital_file_name,d.digital_file_mime_type,d.digital_copy,d.processing_status,p.payment_status,(SELECT status FROM document_request_payments WHERE request_id=d.id ORDER BY id DESC LIMIT 1) AS payment_submission_status FROM document_requests d LEFT JOIN payment_receipts p ON p.request_id=d.id WHERE d.id=?").get(requestId);
     if(!row){sendJson(res,404,{error:'Digital document not found.'});return;}
     if(!row.digital_copy||(row.payment_status!=='Paid'&&row.payment_submission_status!=='Verified')){sendJson(res,409,{error:'A verified payment is required for this digital copy.'});return;}
+    if(residentDigitalCopyRoute && row.processing_status!=='Released'){sendJson(res,409,{error:'This digital document has not been released yet.'});return;}
     if(!row.digital_file){sendJson(res,404,{error:'Digital document is not available yet.'});return;}
-    const fileBytes=readPrivateUpload(row.digital_file);
+    const fileBytes=readValidDigitalUpload(row);
     if(!fileBytes){sendJson(res,404,{error:'Digital document not found.'});return;}
-    const ext=row.digital_file.split('.').pop();const mime=ext==='pdf'?'application/pdf':ext==='jpg'?'image/jpeg':`image/${ext}`;
+    const mime=getDigitalDocumentMime(row);
     res.writeHead(200,{'Content-Type':mime,'Content-Disposition':`attachment; filename="${String(row.digital_file_name||'digital-copy').replace(/["\\\r\n]/g,'_')}"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
     res.end(fileBytes);return;
   }
@@ -2352,11 +2438,11 @@ async function handle(req, res) {
     const session=getSession(req);
     if(!session||session.role!=='admin'){sendJson(res,403,{error:'Administrator access is required.'});return;}
     const requestId=Number(adminDigitalDownloadRoute[1]);
-    const row=db.prepare("SELECT d.digital_file,d.digital_file_name,d.digital_copy,p.payment_status,(SELECT status FROM document_request_payments WHERE request_id=d.id ORDER BY id DESC LIMIT 1) AS payment_submission_status FROM document_requests d LEFT JOIN payment_receipts p ON p.request_id=d.id WHERE d.id=?").get(requestId);
+    const row=db.prepare("SELECT d.digital_file,d.digital_file_name,d.digital_file_mime_type,d.digital_copy,d.processing_status,p.payment_status,(SELECT status FROM document_request_payments WHERE request_id=d.id ORDER BY id DESC LIMIT 1) AS payment_submission_status FROM document_requests d LEFT JOIN payment_receipts p ON p.request_id=d.id WHERE d.id=?").get(requestId);
     if(!row?.digital_copy||(row.payment_status!=='Paid'&&row.payment_submission_status!=='Verified')||!row.digital_file){sendJson(res,404,{error:'Digital document not found.'});return;}
-    const fileBytes=readPrivateUpload(row.digital_file);
+    const fileBytes=readValidDigitalUpload(row);
     if(!fileBytes){sendJson(res,404,{error:'Digital document not found.'});return;}
-    const ext=row.digital_file.split('.').pop();const mime=ext==='pdf'?'application/pdf':ext==='jpg'?'image/jpeg':`image/${ext}`;
+    const mime=getDigitalDocumentMime(row);
     res.writeHead(200,{'Content-Type':mime,'Content-Disposition':`attachment; filename="${String(row.digital_file_name||'digital-copy').replace(/["\\\r\n]/g,'_')}"`,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(fileBytes);return;
   }
   if (req.method === 'POST' && url.pathname === '/incidents') {
@@ -2803,12 +2889,3 @@ start().catch((error) => {
   console.error(IS_PRODUCTION ? 'Unable to initialize production API storage or configuration.' : `Unable to initialize auth database (${error?.code || 'configuration'}).`);
   process.exitCode = 1;
 });
-
-
-
-
-
-
-
-
-\n

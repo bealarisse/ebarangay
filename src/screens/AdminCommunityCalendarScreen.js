@@ -160,6 +160,10 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
   };
   const openCreate = () => { setEditingId(null); setForm(EMPTY_EVENT); setErrors({}); setFormOpen(true); };
   const openEdit = (event) => {
+    if (event.sourceAnnouncementId) {
+      Alert.alert('Edit announcement', 'Calendar details for this event are managed from Admin Announcements.');
+      return;
+    }
     setEditingId(event.id);
     setForm({ ...EMPTY_EVENT, ...event, reminderSettings: { enabled: Boolean(event.reminderSettings?.enabled), schedules: event.reminderSettings?.schedules || [] } });
     setErrors({});
@@ -216,11 +220,11 @@ export default function AdminCommunityCalendarScreen({ onBack, embedded = false,
     setFormOpen(false);setPreviewOpen(false);setEditingId(null);setForm(EMPTY_EVENT);setErrors({});
     Alert.alert(editingId ? 'Event updated' : 'Event saved', editingId ? 'The calendar event and its reminder settings have been updated.' : 'The event and its reminder settings have been saved.');
   };
-  const setEventStatus=async(event,status,cancelledAt=null)=>{try{const result=await updateAdminCommunityEvent(token,event.id,{...event,status,cancelledAt});await loadEvents();onEventChangeNotice?.(result.event,status==='Cancelled'?'cancelled':'updated');}catch(error){Alert.alert('Unable to update event',error.message||'Please try again.');}};
+  const setEventStatus=async(event,status,cancelledAt=null)=>{if(event.sourceAnnouncementId){Alert.alert('Manage announcement', 'This calendar event follows its announcement publication status.');return;}try{const result=await updateAdminCommunityEvent(token,event.id,{...event,status,cancelledAt});await loadEvents();onEventChangeNotice?.(result.event,status==='Cancelled'?'cancelled':'updated');}catch(error){Alert.alert('Unable to update event',error.message||'Please try again.');}};
   const archiveEvent=(event)=>setEventStatus(event,event.status==='Archived'?'Active':'Archived');
   const restoreCancelledEvent=(event)=>setEventStatus(event,'Active',null);
   const cancelEvent=(event)=>Alert.alert('Cancel this event?','This will mark the event as cancelled.',[{text:'Keep event',style:'cancel'},{text:'Cancel event',style:'destructive',onPress:()=>setEventStatus(event,'Cancelled',new Date().toISOString())}]);
-  const deleteEvent=(event)=>Alert.alert('Delete event?','This event will be removed.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{try{await deleteAdminCommunityEvent(token,event.id);await loadEvents();}catch(error){Alert.alert('Unable to delete event',error.message||'Please try again.');}}}]);
+  const deleteEvent=(event)=>{if(event.sourceAnnouncementId){Alert.alert('Manage announcement', 'Delete this calendar listing by managing its announcement.');return;}Alert.alert('Delete event?','This event will be removed.',[{text:'Cancel',style:'cancel'},{text:'Delete',style:'destructive',onPress:async()=>{try{await deleteAdminCommunityEvent(token,event.id);await loadEvents();}catch(error){Alert.alert('Unable to delete event',error.message||'Please try again.');}}}]);};
   const toggleReminderSchedule = (scheduleId) => {
     const current = form.reminderSettings.schedules;
     updateField('reminderSettings', { ...form.reminderSettings, schedules: current.includes(scheduleId) ? current.filter((item) => item !== scheduleId) : [...current, scheduleId] });
