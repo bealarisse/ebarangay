@@ -13,13 +13,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import * as FileSystemLegacy from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { BUTTON_CONTAINER, BUTTON_LABEL } from '../styles/buttonLayout';
-import { deleteAdminDigitalDocument, downloadDocumentRequestReceipt, getAdminDigitalCopy, getAdminDocumentPaymentProof, getAdminDocumentRequestAttachment, getDocumentPaymentMethods, listAdminDocumentRequestNotifications, listAdminDocumentRequests, markAdminDocumentRequestNotificationsRead, reviewDocumentPayment, saveDocumentToAndroidDownloads, updateAdminDocumentPaymentMethods, updateAdminDocumentProcessingStatus, updateAdminDocumentRequestStatus, uploadDigitalDocument } from '../services/authApi';
+import { deleteAdminDigitalDocument, downloadDocumentRequestReceipt, getAdminDigitalCopy, getAdminDocumentPaymentProof, getAdminDocumentRequestAttachment, listAdminDocumentRequestNotifications, listAdminDocumentRequests, markAdminDocumentRequestNotificationsRead, reviewDocumentPayment, saveDocumentToAndroidDownloads, updateAdminDocumentProcessingStatus, updateAdminDocumentRequestStatus, uploadDigitalDocument } from '../services/authApi';
 import { formatPhilippineDateTime } from '../utils/validation';
 import { createVerifiedDigitalPreview, isDigitalPreviewRetrieved } from '../utils/digitalDocumentPreview.cjs';
 
@@ -156,9 +155,6 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
   const [paymentRejectMode, setPaymentRejectMode] = useState(false);
   const [paymentRejectionReason, setPaymentRejectionReason] = useState('');
   const [paymentProofPreview, setPaymentProofPreview] = useState(null);
-  const [paymentSettings, setPaymentSettings] = useState([]);
-  const [paymentSettingsOpen, setPaymentSettingsOpen] = useState(false);
-  const [paymentSettingsSaving, setPaymentSettingsSaving] = useState(false);
   const [adminNotifications, setAdminNotifications] = useState([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState('');
@@ -220,38 +216,6 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
     });
     return () => { active = false; };
   }, [notificationsOpen, token]);
-
-  useEffect(() => {
-    let active = true;
-    getDocumentPaymentMethods(token).then((result) => {
-      if (active) setPaymentSettings((result.methods || []).filter((item) => ['GCash', 'Maya'].includes(item.method)));
-    }).catch(() => {});
-    return () => { active = false; };
-  }, [token]);
-
-  const updatePaymentSetting = (method, patch) => setPaymentSettings((current) => current.map((item) => item.method === method ? { ...item, ...patch } : item));
-  const savePaymentSettings = async () => {
-    if (paymentSettingsSaving) return;
-    setPaymentSettingsSaving(true);
-    try {
-      const result = await updateAdminDocumentPaymentMethods(token, paymentSettings);
-      setPaymentSettings((result.methods || []).filter((item) => ['GCash', 'Maya'].includes(item.method)));
-      Alert.alert('Payment settings saved', 'Residents will see these account details and instructions.');
-    } catch (error) { Alert.alert('Unable to save payment settings', error.message || 'Please try again.'); }
-    finally { setPaymentSettingsSaving(false); }
-  };
-
-  const choosePaymentQr = async () => {
-    try {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: false, allowsMultipleSelection: false, quality: 0.9, base64: true });
-      if (result.canceled || !result.assets?.[0]?.base64) return;
-      const asset = result.assets[0];
-      const mime = asset.mimeType || 'image/jpeg';
-      if (!['image/jpeg', 'image/png'].includes(mime)) throw new Error('Choose a JPG or PNG QR image.');
-      if ((asset.fileSize || Math.ceil(asset.base64.length * 0.75)) > 1_400_000) throw new Error('Choose an image smaller than 1.4 MB.');
-      updatePaymentSetting('GCash', { qrCodeDataUri: `data:${mime};base64,${asset.base64}` });
-    } catch (error) { Alert.alert('Unable to add GCash QR', error.message || 'Choose a JPG or PNG image.'); }
-  };
 
   const selectedRequest = requests.find((request) => request.id === selectedId) || null;
   const selectedDigitalName = selectedRequest?.digitalFileName || '';
@@ -556,31 +520,6 @@ export default function AdminDocumentRequestsScreen({ onBack, embedded = false, 
         />
       </View>
 
-      <View style={styles.paymentConfigCard}>
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: paymentSettingsOpen }} onPress={() => setPaymentSettingsOpen((value) => !value)} style={styles.paymentConfigHeader}>
-          <View><Text style={styles.paymentConfigTitle}>Resident payment account settings</Text><Text style={styles.actionHint}>Configure GCash and Maya details residents see after approval.</Text></View>
-          <Text style={styles.paymentConfigToggle}>{paymentSettingsOpen ? 'Hide' : 'Edit'}</Text>
-        </Pressable>
-        {paymentSettingsOpen ? <View style={styles.paymentConfigBody}>
-          {paymentSettings.map((item) => <View key={item.method} style={styles.paymentConfigMethod}>
-            <Text style={styles.paymentConfigMethodTitle}>{item.method}</Text>
-            <Text style={styles.paymentConfigLabel}>Account number</Text>
-            <TextInput accessibilityLabel={`${item.method} account number`} value={item.accountNumber || ''} onChangeText={(value) => updatePaymentSetting(item.method, { accountNumber: value })} placeholder="Enter official account number" placeholderTextColor={C.muted} style={styles.paymentConfigInput} />
-            <Text style={styles.paymentConfigLabel}>Account holder name</Text>
-            <TextInput accessibilityLabel={`${item.method} account holder`} value={item.accountName || ''} onChangeText={(value) => updatePaymentSetting(item.method, { accountName: value })} placeholder="Enter verified account holder" placeholderTextColor={C.muted} style={styles.paymentConfigInput} />
-            <Text style={styles.paymentConfigLabel}>Payment instructions</Text>
-            <TextInput accessibilityLabel={`${item.method} instructions`} multiline value={item.instructions || ''} onChangeText={(value) => updatePaymentSetting(item.method, { instructions: value })} placeholder="Instructions residents should follow" placeholderTextColor={C.muted} style={[styles.paymentConfigInput, styles.paymentConfigMultiline]} />
-            {item.method === 'GCash' ? <View style={styles.paymentQrAdmin}>
-              {item.qrCodeDataUri ? <Image accessibilityLabel="Configured GCash payment QR preview" source={{ uri: item.qrCodeDataUri }} style={styles.paymentQrPreview} resizeMode="contain" /> : <Text style={styles.actionHint}>No verified GCash QR configured.</Text>}
-              <Pressable accessibilityRole="button" onPress={choosePaymentQr} style={styles.openAttachmentButton}><Text style={styles.openAttachmentText}>{item.qrCodeDataUri ? 'Replace GCash QR image' : 'Add verified GCash QR image'}</Text></Pressable>
-              {item.qrCodeDataUri ? <Pressable accessibilityRole="button" onPress={() => updatePaymentSetting('GCash', { qrCodeDataUri: '' })} style={styles.openAttachmentButton}><Text style={styles.openAttachmentText}>Remove QR image</Text></Pressable> : null}
-            </View> : null}
-          </View>)}
-          <Pressable accessibilityRole="button" disabled={paymentSettingsSaving || paymentSettings.length !== 2} onPress={savePaymentSettings} style={[styles.paymentConfigSave, paymentSettingsSaving && styles.disabledButton]}><Text style={styles.paymentConfigSaveText}>{paymentSettingsSaving ? 'Saving…' : 'Save payment settings'}</Text></Pressable>
-          <Text style={styles.actionHint}>Use only verified official account details and a verified QR image. Until configured, residents see test-only placeholders.</Text>
-        </View> : null}
-      </View>
-
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -850,20 +789,6 @@ const styles = StyleSheet.create({
   headerSubtitle: { color: C.muted, fontSize: 11, marginTop: 3 },
   searchWrap: { marginHorizontal: 14, marginTop: 12 },
   searchInput: { minHeight: 46, borderWidth: 1, borderColor: C.border, backgroundColor: C.white, paddingHorizontal: 12, color: C.text, fontSize: 13 },
-  paymentConfigCard: { marginHorizontal: 14, marginTop: 10, backgroundColor: C.white, borderWidth: 1, borderColor: C.border },
-  paymentConfigHeader: { minHeight: 58, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: 11 },
-  paymentConfigTitle: { color: C.primary, fontSize: 13, fontWeight: '700' },
-  paymentConfigToggle: { color: C.primary, fontSize: 11, fontWeight: '700', padding: 8 },
-  paymentConfigBody: { borderTopWidth: 1, borderTopColor: C.border, padding: 11, gap: 10 },
-  paymentConfigMethod: { padding: 10, borderWidth: 1, borderColor: C.border, gap: 5 },
-  paymentConfigMethodTitle: { color: C.primary, fontSize: 13, fontWeight: '800', marginBottom: 3 },
-  paymentConfigLabel: { color: C.text, fontSize: 10, fontWeight: '600', marginTop: 3 },
-  paymentConfigInput: { minHeight: 40, borderWidth: 1, borderColor: C.border, paddingHorizontal: 9, color: C.text, fontSize: 11 },
-  paymentConfigMultiline: { minHeight: 64, textAlignVertical: 'top', paddingVertical: 8 },
-  paymentQrAdmin: { gap: 7, marginTop: 5 },
-  paymentQrPreview: { width: 150, height: 150, backgroundColor: C.white, alignSelf: 'center' },
-  paymentConfigSave: { minHeight: 42, alignItems: 'center', justifyContent: 'center', backgroundColor: C.primary, paddingHorizontal: 12 },
-  paymentConfigSaveText: { color: C.white, fontSize: 11, fontWeight: '700' },
   filterScroll: { height: 50, flexGrow: 0, flexShrink: 0 },
   filters: { height: 50, flexDirection: 'row', flexGrow: 0, flexShrink: 0, alignItems: 'center', paddingHorizontal: 14, gap: 7 },
   filterChip: { ...BUTTON_CONTAINER, flexGrow: 0, flexShrink: 0, alignSelf: 'center', height: 34, minHeight: 34, paddingHorizontal: 12, backgroundColor: C.white, borderWidth: 1, borderColor: C.border },
